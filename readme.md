@@ -99,31 +99,41 @@ in the site navigation and can review pending resources there.
 
 ## Deploy
 
-Deploy the backend and frontend as separate services from the same repository.
+Deploy in this order so each service URL is available when configuring the
+other. Both services use the same repository.
 
-### Render backend
+### 1. Deploy the backend to Render
 
 - Create a **Web Service** with root directory `backend`.
 - Use Node.js 22, build command `npm ci`, and start command `npm start`.
 - Set the backend environment variables listed above in Render's Environment
   settings. Do not set `PORT`; Render supplies it.
-- Set `CLIENT_URL` to the deployed Vercel site origin, such as
-  `https://your-studyhub.vercel.app` (no path or trailing slash).
+- You can leave `CLIENT_URL` unset for this first deploy; it defaults to
+  localhost and will be updated after Vercel is deployed.
 - Set the health check path to `/api/health`.
+- Make sure MongoDB Atlas network access settings allow connections from Render.
 
-Make sure your MongoDB Atlas network access settings allow connections from
-Render.
+After deployment, copy the Render service URL, for example
+`https://your-api.onrender.com`.
 
-### Vercel frontend
+### 2. Deploy the frontend to Vercel
 
 - Import the repository as a Vercel project with root directory `frontend`.
 - Use the Vite framework preset, install command `npm ci`, build command
   `npm run build`, and output directory `dist`.
-- Add the environment variable `VITE_API_URL` with the Render API URL, for
-  example `https://your-api.onrender.com/api` (no trailing slash).
-- Redeploy the frontend after changing `VITE_API_URL`; Vite reads it at build
-  time.
+- Set `VITE_API_URL` to the Render API URL with `/api` appended, for example
+  `https://your-api.onrender.com/api` (no trailing slash).
+- Deploy and copy the Vercel production origin, for example
+  `https://your-studyhub.vercel.app`.
 
-The Render `CLIENT_URL` must exactly match the production Vercel origin.
-Vercel preview URLs use different origins and are not allowed by the current
-single-origin CORS configuration.
+### 3. Connect Render to Vercel
+
+- In Render, set `CLIENT_URL` to the exact Vercel production origin
+  (`https://your-studyhub.vercel.app`, with no path or trailing slash).
+- Save the environment variable; Render will restart or redeploy the backend.
+- Vercel preview URLs use different origins and are not allowed by the current
+  single-origin CORS configuration.
+
+If you change `VITE_API_URL`, redeploy Vercel because Vite reads it at build
+time. Check `https://your-api.onrender.com/api/health` and then test the
+frontend.
