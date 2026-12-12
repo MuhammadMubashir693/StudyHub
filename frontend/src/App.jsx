@@ -8,45 +8,6 @@ const navigation = [
   { id: "about", label: "About", href: "about.html" },
 ]
 
-const resources = [
-  {
-    category: "Books",
-    initial: "W",
-    color: "bg-blue-600",
-    title: "Placeholder resource A",
-  },
-  {
-    category: "Notes",
-    initial: "S",
-    color: "bg-indigo-600",
-    title: "Placeholder resource B",
-  },
-  {
-    category: "Past Papers",
-    initial: "D",
-    color: "bg-violet-600",
-    title: "Placeholder resource C",
-  },
-  {
-    category: "Slides",
-    initial: "DB",
-    color: "bg-sky-600",
-    title: "Placeholder resource D",
-  },
-  {
-    category: "CDFs",
-    initial: "OS",
-    color: "bg-cyan-600",
-    title: "Placeholder resource E",
-  },
-  {
-    category: "External Links",
-    initial: "M",
-    color: "bg-teal-600",
-    title: "Placeholder resource F",
-  },
-]
-
 const categories = [
   { label: "All", value: "" },
   { label: "Past Papers", value: "past-paper" },
@@ -518,6 +479,27 @@ function Footer() {
 }
 
 function HomePage() {
+  const [recentResources, setRecentResources] = useState([])
+  const [recentResourcesLoading, setRecentResourcesLoading] = useState(true)
+  const [recentResourcesError, setRecentResourcesError] = useState("")
+
+  useEffect(() => {
+    let active = true
+    apiRequest("/resources")
+      .then(({ resources: result }) => {
+        if (active) setRecentResources(result.slice(0, 3))
+      })
+      .catch((requestError) => {
+        if (active) setRecentResourcesError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setRecentResourcesLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
   return (
     <main>
       <section className="relative overflow-hidden">
@@ -575,24 +557,37 @@ function HomePage() {
                   <p className="text-sm text-slate-500">Your library</p>
                   <p className="text-xl font-bold">Recently added</p>
                 </div>
-                <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">
-                  12 new
-                </span>
+                {recentResources.length > 0 && (
+                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700">
+                    {recentResources.length} available
+                  </span>
+                )}
               </div>
-              {resources.slice(0, 3).map((resource) => (
+              {recentResourcesLoading ? (
+                <p className="py-6 text-sm text-slate-500">Loading uploads...</p>
+              ) : recentResourcesError ? (
+                <p role="alert" className="py-6 text-sm text-red-600">
+                  Could not load recent uploads: {recentResourcesError}
+                </p>
+              ) : recentResources.length === 0 ? (
+                <p className="py-6 text-sm text-slate-500">None added yet.</p>
+              ) : recentResources.map((resource, index) => (
                 <div
-                  key={resource.title}
+                  key={resource._id}
                   className="mb-3 flex items-center gap-4 rounded-2xl border border-slate-100 p-4 dark:border-slate-800"
                 >
                   <span
-                    className={`grid size-11 place-items-center rounded-xl font-bold text-white ${resource.color}`}
+                    className={`grid size-11 place-items-center rounded-xl font-bold text-white ${
+                      ["bg-blue-600", "bg-indigo-600", "bg-violet-600"][index]
+                    }`}
                   >
-                    {resource.initial}
+                    {resource.title.slice(0, 2).toUpperCase()}
                   </span>
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-semibold">{resource.title}</p>
                     <p className="text-sm text-slate-500">
-                      Course · Details to be added
+                      {resource.course?.code || "Course"}
+                      {resource.course?.title ? ` · ${resource.course.title}` : ""}
                     </p>
                   </div>
                 </div>
