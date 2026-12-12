@@ -1,0 +1,129 @@
+# StudyHub
+
+StudyHub is a course-resource sharing app. MongoDB stores accounts, courses,
+resource metadata, ratings, and admin logs. Cloudinary stores uploaded files.
+
+## Features
+
+- Browse and search approved study resources without an account.
+- Create an account to upload resources and manage your own uploads.
+- Contact the StudyHub team; contact submissions are saved in MongoDB and
+  forwarded by email.
+- Admins can approve or reject pending resource uploads.
+
+## Project layout
+
+- `backend/` — Express API, MongoDB models, authentication, and Cloudinary and
+  email integrations.
+- `frontend/` — React and Vite website.
+
+## Requirements
+
+- Node.js 22 recommended.
+- MongoDB Atlas or a local MongoDB instance.
+- Cloudinary credentials for resource uploads.
+- SMTP credentials for contact email and password-reset email.
+
+## Run locally
+
+1. Configure the backend:
+
+   ```bash
+   cd backend
+   npm ci
+   cp .env.example .env
+   ```
+
+   Edit `backend/.env` with your MongoDB, Cloudinary, and SMTP settings. Keep
+   this file private and do not commit it.
+
+2. Start the API from the `backend/` directory:
+
+   ```bash
+   npm run dev
+   ```
+
+   The API listens on port `5000` by default. Check
+   `http://localhost:5000/api/health` for its health response.
+
+3. In a second terminal, start the frontend:
+
+   ```bash
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+
+   Vite serves the frontend at `http://localhost:5173`. The frontend defaults
+   to `http://localhost:5000/api`; set `VITE_API_URL` if your API uses a
+   different URL.
+
+### Backend environment variables
+
+Set these in `backend/.env` for local work, or in your hosting provider's
+environment-variable settings after deployment:
+
+| Variable | Purpose |
+| --- | --- |
+| `MONGO_URI` | MongoDB connection string |
+| `JWT_SECRET` | Secret used to sign authentication tokens |
+| `JWT_EXPIRE` | Token lifetime, for example `7d` |
+| `CLIENT_URL` | Frontend origin allowed by CORS and used in password-reset links |
+| `CLOUDINARY_CLOUD_NAME` | Cloudinary cloud name |
+| `CLOUDINARY_API_KEY` | Cloudinary API key |
+| `CLOUDINARY_API_SECRET` | Cloudinary API secret |
+| `SMTP_HOST` | SMTP server hostname |
+| `SMTP_PORT` | SMTP server port, commonly `587` |
+| `SMTP_SECURE` | `false` for STARTTLS on port 587; `true` for implicit TLS |
+| `SMTP_USER` | SMTP account username |
+| `SMTP_PASS` | SMTP password or provider app password |
+| `EMAIL_FROM` | Verified sender address |
+| `CONTACT_TO` | Contact-form recipient; defaults to `mubashirwork693@gmail.com` |
+
+For Gmail SMTP, use `smtp.gmail.com`, port `587`, and `SMTP_SECURE=false`.
+Use a Google App Password for `SMTP_PASS`, not your regular Google password.
+
+## Admin approvals
+
+First create a normal StudyHub account. Then, from the `backend/` directory,
+promote that existing account:
+
+```bash
+npm run make-admin -- your-account-email@example.com
+```
+
+The script uses the MongoDB database configured by `backend/.env`. For a
+deployed app, make sure it points to the production database before running
+the command. Log out and back in after promotion. Admins see **Admin approvals**
+in the site navigation and can review pending resources there.
+
+## Deploy
+
+Deploy the backend and frontend as separate services from the same repository.
+
+### Render backend
+
+- Create a **Web Service** with root directory `backend`.
+- Use Node.js 22, build command `npm ci`, and start command `npm start`.
+- Set the backend environment variables listed above in Render's Environment
+  settings. Do not set `PORT`; Render supplies it.
+- Set `CLIENT_URL` to the deployed Vercel site origin, such as
+  `https://your-studyhub.vercel.app` (no path or trailing slash).
+- Set the health check path to `/api/health`.
+
+Make sure your MongoDB Atlas network access settings allow connections from
+Render.
+
+### Vercel frontend
+
+- Import the repository as a Vercel project with root directory `frontend`.
+- Use the Vite framework preset, install command `npm ci`, build command
+  `npm run build`, and output directory `dist`.
+- Add the environment variable `VITE_API_URL` with the Render API URL, for
+  example `https://your-api.onrender.com/api` (no trailing slash).
+- Redeploy the frontend after changing `VITE_API_URL`; Vite reads it at build
+  time.
+
+The Render `CLIENT_URL` must exactly match the production Vercel origin.
+Vercel preview URLs use different origins and are not allowed by the current
+single-origin CORS configuration.
