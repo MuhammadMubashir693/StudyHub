@@ -8,7 +8,6 @@ const resourceSchema = new mongoose.Schema(
     uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     fileName: { type: String, default: '' },
     fileUrl: { type: String, default: '' },
-    downloadUrl: { type: String, default: '' },
     filePublicId: { type: String, default: '' },
     fileResourceType: { type: String, default: 'raw' },
     storageProvider: { type: String, enum: ['cloudinary', 'external'], default: 'cloudinary' },

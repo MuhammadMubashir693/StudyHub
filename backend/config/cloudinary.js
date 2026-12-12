@@ -23,7 +23,7 @@ const uploadBuffer = (buffer, options = {}) => {
   assertConfigured();
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-      { folder: 'studyhub/resources', resource_type: 'auto', ...options },
+      { folder: 'studyhub/resources', resource_type: 'auto', type: 'upload', ...options },
       (error, result) => {
         if (error) return reject(error);
         if (!result) return reject(new Error('Cloudinary returned no upload result'));
@@ -46,13 +46,4 @@ const deleteFile = async (publicId, resourceType = 'image') => {
   }
 };
 
-const getDownloadUrl = (publicId, resourceType = 'raw') => {
-  assertConfigured();
-  return cloudinary.url(publicId, {
-    resource_type: resourceType,
-    secure: true,
-    flags: 'attachment',
-  });
-};
-
-module.exports = { uploadBuffer, deleteFile, getDownloadUrl };
+module.exports = { uploadBuffer, deleteFile };

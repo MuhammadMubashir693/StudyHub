@@ -37,6 +37,11 @@ const contactMessageSchema = new mongoose.Schema(
       enum: ['new', 'read', 'replied'],
       default: 'new',
     },
+    emailDeliveryStatus: {
+      type: String,
+      enum: ['pending', 'sent', 'failed'],
+      default: 'pending',
+    },
   },
   { timestamps: true }
 );

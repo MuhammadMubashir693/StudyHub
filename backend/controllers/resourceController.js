@@ -1,9 +1,20 @@
 const Resource = require('../models/Resource');
 const Course = require('../models/Course');
 const Rating = require('../models/Rating');
-const { uploadBuffer, deleteFile, getDownloadUrl } = require('../config/cloudinary');
+const { uploadBuffer, deleteFile } = require('../config/cloudinary');
 const writeAdminLog = require('../utils/writeAdminLog');
 const { validateRequiredString } = require('../utils/validators');
+
+const allowedResourceCategories = [
+  'notes',
+  'past-paper',
+  'assignment',
+  'book',
+  'slides',
+  'cdf',
+  'external-link',
+  'other',
+];
 
 exports.getResources = async (req, res) => {
   try {
@@ -24,6 +35,17 @@ exports.getResources = async (req, res) => {
     const resources = await Resource.find(filter)
       .populate('course', 'title code')
       .populate('uploadedBy', 'name')
+      .sort({ createdAt: -1 });
+    res.json({ resources });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+exports.getMyResources = async (req, res) => {
+  try {
+    const resources = await Resource.find({ uploadedBy: req.user._id })
+      .populate('course', 'title code')
       .sort({ createdAt: -1 });
     res.json({ resources });
   } catch (error) {
@@ -52,13 +74,13 @@ exports.getResourceById = async (req, res) => {
 
 exports.uploadResource = async (req, res) => {
   let uploadedFile;
+  let resourceSaved = false;
   try {
     const { title, description, course, category } = req.body;
     if (!validateRequiredString(title)) {
       return res.status(400).json({ message: 'Resource title is required' });
     }
-    const allowedCategories = ['notes', 'past-paper', 'assignment', 'book', 'slides', 'cdf', 'external-link', 'other'];
-    if (category && !allowedCategories.includes(category)) {
+    if (category && !allowedResourceCategories.includes(category)) {
       return res.status(400).json({ message: 'Invalid resource category' });
     }
     if (!await Course.findById(course)) {
@@ -75,15 +97,16 @@ exports.uploadResource = async (req, res) => {
       uploadedBy: req.user._id,
       fileName: req.file.originalname,
       fileUrl: uploadedFile.secure_url,
-      downloadUrl: getDownloadUrl(uploadedFile.public_id, uploadedFile.resource_type),
       filePublicId: uploadedFile.public_id,
       fileResourceType: uploadedFile.resource_type,
       fileType: req.file.mimetype,
       fileSize: req.file.size,
     });
+    resourceSaved = true;
+    await resource.populate('course', 'title code');
     res.status(201).json({ resource });
   } catch (error) {
-    if (uploadedFile) {
+    if (uploadedFile && !resourceSaved) {
       try {
         await deleteFile(uploadedFile.public_id, uploadedFile.resource_type);
       } catch (cleanupError) {
@@ -91,6 +114,82 @@ exports.uploadResource = async (req, res) => {
       }
     }
     res.status(500).json({ message: error.message });
+  }
+};
+
+exports.updateResource = async (req, res) => {
+  let uploadedFile;
+  let resourceSaved = false;
+  try {
+    const resource = await Resource.findById(req.params.id);
+    if (!resource) return res.status(404).json({ message: 'Resource not found' });
+
+    const isOwner = resource.uploadedBy.toString() === req.user._id.toString();
+    if (!isOwner && req.user.role !== 'admin') {
+      return res.status(403).json({ message: 'Not allowed to edit this resource' });
+    }
+
+    const { title, description, course, category } = req.body;
+    if (title !== undefined && !validateRequiredString(title)) {
+      return res.status(400).json({ message: 'Resource title cannot be empty' });
+    }
+    if (category !== undefined && !allowedResourceCategories.includes(category)) {
+      return res.status(400).json({ message: 'Invalid resource category' });
+    }
+    if (course !== undefined && !await Course.findById(course)) {
+      return res.status(400).json({ message: 'Valid course is required' });
+    }
+
+    const previousFile = {
+      publicId: resource.filePublicId,
+      resourceType: resource.fileResourceType,
+      storageProvider: resource.storageProvider,
+    };
+
+    if (title !== undefined) resource.title = title.trim();
+    if (description !== undefined) resource.description = description;
+    if (course !== undefined) resource.course = course;
+    if (category !== undefined) resource.category = category;
+
+    if (req.file) {
+      uploadedFile = await uploadBuffer(req.file.buffer);
+      resource.fileName = req.file.originalname;
+      resource.fileUrl = uploadedFile.secure_url;
+      resource.filePublicId = uploadedFile.public_id;
+      resource.fileResourceType = uploadedFile.resource_type;
+      resource.storageProvider = 'cloudinary';
+      resource.fileType = req.file.mimetype;
+      resource.fileSize = req.file.size;
+    }
+
+    resource.status = 'pending';
+    await resource.save();
+    resourceSaved = true;
+
+    if (
+      uploadedFile &&
+      previousFile.storageProvider === 'cloudinary' &&
+      previousFile.publicId
+    ) {
+      await deleteFile(previousFile.publicId, previousFile.resourceType);
+    }
+    if (req.user.role === 'admin') {
+      await writeAdminLog(req.user._id, 'resource.update', 'resource', resource._id, {
+        title: resource.title,
+        fileReplaced: Boolean(uploadedFile),
+      });
+    }
+    await resource.populate('course', 'title code');
+    return res.json({ resource });
+  } catch (error) {
+    if (uploadedFile && !resourceSaved) {
+      try {
+        await deleteFile(uploadedFile.public_id, uploadedFile.resource_type);
+      } catch (cleanupError) {
+        console.error('Failed to clean up replacement Cloudinary upload:', cleanupError);
+      }
+    }
+    return res.status(500).json({ message: error.message });
   }
 };
 

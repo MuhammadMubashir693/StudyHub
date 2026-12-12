@@ -99,15 +99,34 @@ function Header({
   page,
   dark,
   user,
+  token,
   authMode,
   onAuthModeChange,
   onLogin,
+  onProfileUpdated,
   onLogout,
   onThemeToggle,
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const [authForm, setAuthForm] = useState({ name: "", email: "", password: "" })
+  const visibleNavigation =
+    user?.role === "admin"
+      ? [
+          ...navigation,
+          {
+            id: "admin-approvals",
+            label: "Admin approvals",
+            href: "resources.html#admin-approvals",
+          },
+        ]
+      : navigation
+  const [authForm, setAuthForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    confirmPassword: "",
+  })
   const [authError, setAuthError] = useState("")
+  const [authNotice, setAuthNotice] = useState("")
   const [authSubmitting, setAuthSubmitting] = useState(false)
   const dialogRef = useRef(null)
 
@@ -119,8 +138,14 @@ function Header({
   }, [authMode])
 
   function openAuth(mode) {
-    setAuthForm({ name: "", email: "", password: "" })
+    const email = mode === "forgot-password" ? authForm.email : ""
+    setAuthForm(
+      mode === "profile"
+        ? { name: user.name, email: user.email, password: "", confirmPassword: "" }
+        : { name: "", email, password: "", confirmPassword: "" },
+    )
     setAuthError("")
+    setAuthNotice("")
     onAuthModeChange(mode)
   }
 
@@ -132,8 +157,43 @@ function Header({
   async function submitAuth(event) {
     event.preventDefault()
     setAuthError("")
+    setAuthNotice("")
     setAuthSubmitting(true)
     try {
+      if (authMode === "profile") {
+        const result = await apiRequest("/auth/profile", {
+          method: "PUT",
+          token,
+          body: JSON.stringify({ name: authForm.name, email: authForm.email }),
+        })
+        onProfileUpdated(result.user)
+        closeAuth()
+        return
+      }
+      if (authMode === "forgot-password") {
+        const result = await apiRequest("/auth/forgot-password", {
+          method: "POST",
+          body: JSON.stringify({ email: authForm.email }),
+        })
+        setAuthNotice(result.message)
+        return
+      }
+      if (authMode === "reset-password") {
+        if (authForm.password !== authForm.confirmPassword) {
+          throw new Error("Passwords do not match")
+        }
+        const resetToken = new URLSearchParams(window.location.search).get("resetToken")
+        if (!resetToken) throw new Error("The password reset link is invalid or expired")
+        const result = await apiRequest("/auth/reset-password", {
+          method: "POST",
+          body: JSON.stringify({ token: resetToken, password: authForm.password }),
+        })
+        window.history.replaceState({}, "", window.location.pathname)
+        setAuthForm({ name: "", email: "", password: "", confirmPassword: "" })
+        setAuthNotice(result.message)
+        onAuthModeChange("login")
+        return
+      }
       const mode = authMode === "signup" ? "register" : "login"
       const result = await apiRequest(`/auth/${mode}`, {
         method: "POST",
@@ -167,7 +227,7 @@ function Header({
             aria-label="Main navigation"
             className="hidden items-center gap-8 text-sm font-medium md:flex"
           >
-            {navigation.map((item) => (
+            {visibleNavigation.map((item) => (
               <a
                 key={item.id}
                 href={item.href}
@@ -192,9 +252,15 @@ function Header({
             </button>
             {user ? (
               <>
-                <span className="hidden max-w-36 truncate text-sm text-slate-500 lg:block">
-                  {user.email}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => openAuth("profile")}
+                  className="hidden items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 sm:flex dark:text-slate-200 dark:hover:bg-slate-800"
+                  aria-label={`Edit account information for ${user.name}`}
+                >
+                  <span className="whitespace-nowrap">{user.name}</span>
+                  <span className="text-xs font-medium text-blue-600">Edit</span>
+                </button>
                 <button
                   type="button"
                   onClick={onLogout}
@@ -240,7 +306,7 @@ function Header({
             aria-label="Mobile navigation"
             className="container-page border-t border-slate-200 py-4 dark:border-slate-800 md:hidden"
           >
-            {navigation.map((item) => (
+            {visibleNavigation.map((item) => (
               <a
                 key={item.id}
                 href={item.href}
@@ -254,13 +320,22 @@ function Header({
               </a>
             ))}
             {user ? (
-              <button
-                type="button"
-                onClick={onLogout}
-                className="mt-2 block w-full rounded-lg px-3 py-3 text-left font-semibold text-blue-600"
-              >
-                Log out ({user.email})
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAuth("profile")}
+                  className="mt-2 block w-full rounded-lg px-3 py-3 text-left font-semibold text-blue-600"
+                >
+                  Edit account ({user.name})
+                </button>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="block w-full rounded-lg px-3 py-3 text-left font-semibold text-slate-600 dark:text-slate-300"
+                >
+                  Log out
+                </button>
+              </>
             ) : (
               <div className="mt-2 flex gap-3 px-3">
                 <button
@@ -293,11 +368,23 @@ function Header({
         <div className="p-7 sm:p-8">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="eyebrow">Coming soon</p>
+              <p className="eyebrow">
+                {authMode === "profile"
+                  ? "Account settings"
+                  : authMode === "forgot-password" || authMode === "reset-password"
+                    ? "Password recovery"
+                    : "Study Hub account"}
+              </p>
               <h2 className="mt-2 text-2xl font-bold">
-                {authMode === "signup"
-                  ? "Create your Study Hub account"
-                  : "Log in to Study Hub"}
+                {authMode === "profile"
+                  ? "Edit account information"
+                  : authMode === "signup"
+                    ? "Create your Study Hub account"
+                    : authMode === "forgot-password"
+                      ? "Forgot your password?"
+                      : authMode === "reset-password"
+                        ? "Choose a new password"
+                        : "Log in to Study Hub"}
               </h2>
             </div>
             <button
@@ -310,7 +397,7 @@ function Header({
             </button>
           </div>
           <form onSubmit={submitAuth} className="mt-6 space-y-4">
-            {authMode === "signup" && (
+            {(authMode === "signup" || authMode === "profile") && (
               <label className="block text-sm font-semibold">
                 Name
                 <input
@@ -325,35 +412,76 @@ function Header({
                 />
               </label>
             )}
-            <label className="block text-sm font-semibold">
-              Account email
-              <input
-                required
-                type="email"
-                value={authForm.email}
-                onChange={(event) =>
-                  setAuthForm({ ...authForm, email: event.target.value })
-                }
-                className="field"
-                autoComplete="email"
-              />
-            </label>
-            <label className="block text-sm font-semibold">
-              Password
-              <input
-                required
-                minLength={6}
-                type="password"
-                value={authForm.password}
-                onChange={(event) =>
-                  setAuthForm({ ...authForm, password: event.target.value })
-                }
-                className="field"
-                autoComplete={authMode === "signup" ? "new-password" : "current-password"}
-              />
-            </label>
+            {authMode !== "reset-password" && (
+              <label className="block text-sm font-semibold">
+                Account email
+                <input
+                  required
+                  type="email"
+                  value={authForm.email}
+                  onChange={(event) =>
+                    setAuthForm({ ...authForm, email: event.target.value })
+                  }
+                  className="field"
+                  autoComplete="email"
+                />
+              </label>
+            )}
+            {authMode !== "profile" && authMode !== "forgot-password" && (
+              <label className="block text-sm font-semibold">
+                {authMode === "reset-password" ? "New password" : "Password"}
+                <input
+                  required
+                  minLength={6}
+                  type="password"
+                  value={authForm.password}
+                  onChange={(event) =>
+                    setAuthForm({ ...authForm, password: event.target.value })
+                  }
+                  className="field"
+                  autoComplete={authMode === "login" ? "current-password" : "new-password"}
+                />
+              </label>
+            )}
+            {authMode === "reset-password" && (
+              <label className="block text-sm font-semibold">
+                Confirm new password
+                <input
+                  required
+                  minLength={6}
+                  type="password"
+                  value={authForm.confirmPassword}
+                  onChange={(event) =>
+                    setAuthForm({ ...authForm, confirmPassword: event.target.value })
+                  }
+                  className="field"
+                  autoComplete="new-password"
+                />
+              </label>
+            )}
+            {authMode === "login" && (
+              <button
+                type="button"
+                onClick={() => openAuth("forgot-password")}
+                className="text-sm font-semibold text-blue-600 hover:text-blue-700"
+              >
+                Forgot password?
+              </button>
+            )}
+            {authMode === "forgot-password" && (
+              <button
+                type="button"
+                onClick={() => openAuth("login")}
+                className="text-sm font-semibold text-blue-600 hover:text-blue-700"
+              >
+                Back to login
+              </button>
+            )}
             {authError && (
               <p role="alert" className="text-sm text-red-600">{authError}</p>
+            )}
+            {authNotice && (
+              <p role="status" className="text-sm text-emerald-700">{authNotice}</p>
             )}
             <button
               type="submit"
@@ -362,9 +490,15 @@ function Header({
             >
               {authSubmitting
                 ? "Please wait..."
-                : authMode === "signup"
-                  ? "Create account"
-                  : "Log in"}
+                : authMode === "profile"
+                  ? "Save changes"
+                  : authMode === "signup"
+                    ? "Create account"
+                    : authMode === "forgot-password"
+                      ? "Send reset link"
+                      : authMode === "reset-password"
+                        ? "Reset password"
+                        : "Log in"}
             </button>
           </form>
         </div>
@@ -492,7 +626,25 @@ function ResourcesPage({ user, token, onLoginRequired }) {
   const [filter, setFilter] = useState("")
   const [query, setQuery] = useState("")
   const [resourceList, setResourceList] = useState([])
+  const [myResources, setMyResources] = useState([])
+  const [myResourcesLoading, setMyResourcesLoading] = useState(false)
+  const [myResourcesError, setMyResourcesError] = useState("")
+  const [editingResourceId, setEditingResourceId] = useState(null)
+  const [savingResource, setSavingResource] = useState(false)
+  const [resourceManagementError, setResourceManagementError] = useState("")
+  const [resourceManagementNotice, setResourceManagementNotice] = useState("")
+  const [deletingResourceId, setDeletingResourceId] = useState(null)
+  const [pendingResources, setPendingResources] = useState([])
+  const [pendingResourcesLoading, setPendingResourcesLoading] = useState(false)
+  const [pendingResourcesError, setPendingResourcesError] = useState("")
+  const [reviewingResourceId, setReviewingResourceId] = useState(null)
+  const [reviewNotice, setReviewNotice] = useState("")
   const [courses, setCourses] = useState([])
+  const [coursesLoading, setCoursesLoading] = useState(true)
+  const [courseLoadError, setCourseLoadError] = useState("")
+  const [courseError, setCourseError] = useState("")
+  const [courseNotice, setCourseNotice] = useState("")
+  const [creatingCourse, setCreatingCourse] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [uploadError, setUploadError] = useState("")
@@ -522,18 +674,126 @@ function ResourcesPage({ user, token, onLoginRequired }) {
   }, [filter, query])
 
   useEffect(() => {
+    if (!token) {
+      setMyResources([])
+      setMyResourcesLoading(false)
+      setMyResourcesError("")
+      return
+    }
+
+    let active = true
+    setMyResourcesLoading(true)
+    setMyResourcesError("")
+    apiRequest("/resources/mine", { token })
+      .then(({ resources: result }) => {
+        if (active) setMyResources(result)
+      })
+      .catch((requestError) => {
+        if (active) setMyResourcesError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setMyResourcesLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [token])
+
+  useEffect(() => {
+    if (!token || user?.role !== "admin") {
+      setPendingResources([])
+      setPendingResourcesLoading(false)
+      setPendingResourcesError("")
+      return
+    }
+
+    let active = true
+    setPendingResourcesLoading(true)
+    setPendingResourcesError("")
+    apiRequest("/admin/resources/pending", { token })
+      .then(({ resources: result }) => {
+        if (active) setPendingResources(result)
+      })
+      .catch((requestError) => {
+        if (active) setPendingResourcesError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setPendingResourcesLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [token, user?.role])
+
+  useEffect(() => {
+    if (user?.role === "admin" && window.location.hash === "#admin-approvals") {
+      document.getElementById("admin-approvals")?.scrollIntoView()
+    }
+  }, [user?.role])
+
+  useEffect(() => {
     let active = true
     apiRequest("/courses")
       .then(({ courses: result }) => {
         if (active) setCourses(result)
       })
-      .catch(() => {
-        if (active) setCourses([])
+      .catch((requestError) => {
+        if (active) setCourseLoadError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setCoursesLoading(false)
       })
     return () => {
       active = false
     }
   }, [])
+
+  async function reviewPendingResource(resourceId, status) {
+    setReviewingResourceId(resourceId)
+    setPendingResourcesError("")
+    setReviewNotice("")
+    try {
+      await apiRequest(`/admin/resources/${resourceId}/review`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({ status }),
+      })
+      setPendingResources((currentResources) =>
+        currentResources.filter((resource) => resource._id !== resourceId),
+      )
+      setReviewNotice(status === "approved" ? "Resource approved." : "Resource rejected.")
+    } catch (requestError) {
+      setPendingResourcesError(requestError.message)
+    } finally {
+      setReviewingResourceId(null)
+    }
+  }
+
+  async function submitCourse(event) {
+    event.preventDefault()
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    setCreatingCourse(true)
+    setCourseError("")
+    setCourseNotice("")
+    try {
+      const { course } = await apiRequest("/courses", {
+        method: "POST",
+        token,
+        body: JSON.stringify(Object.fromEntries(formData)),
+      })
+      setCourses((currentCourses) =>
+        [...currentCourses, course].sort((a, b) => a.code.localeCompare(b.code)),
+      )
+      setCourseLoadError("")
+      form.reset()
+      setCourseNotice(`${course.code} was added.`)
+    } catch (requestError) {
+      setCourseError(requestError.message)
+    } finally {
+      setCreatingCourse(false)
+    }
+  }
 
   async function submitResource(event) {
     event.preventDefault()
@@ -547,17 +807,66 @@ function ResourcesPage({ user, token, onLoginRequired }) {
     const form = event.currentTarget
     const formData = new FormData(form)
     try {
-      await apiRequest("/resources", {
+      const { resource } = await apiRequest("/resources", {
         method: "POST",
         token,
         body: formData,
       })
+      setMyResources((currentResources) => [resource, ...currentResources])
       form.reset()
       setUploadNotice("Your resource was submitted for review.")
     } catch (requestError) {
       setUploadError(requestError.message)
     } finally {
       setUploading(false)
+    }
+  }
+
+  async function submitResourceUpdate(event, resourceId) {
+    event.preventDefault()
+    const form = event.currentTarget
+    setSavingResource(true)
+    setResourceManagementError("")
+    setResourceManagementNotice("")
+    try {
+      const { resource } = await apiRequest(`/resources/${resourceId}`, {
+        method: "PUT",
+        token,
+        body: new FormData(form),
+      })
+      setMyResources((currentResources) =>
+        currentResources.map((item) => item._id === resourceId ? resource : item),
+      )
+      setResourceList((currentResources) =>
+        currentResources.filter((item) => item._id !== resourceId),
+      )
+      setEditingResourceId(null)
+      setResourceManagementNotice("Resource updated and submitted for review.")
+    } catch (requestError) {
+      setResourceManagementError(requestError.message)
+    } finally {
+      setSavingResource(false)
+    }
+  }
+
+  async function deleteMyResource(resourceId) {
+    if (!window.confirm("Delete this resource permanently?")) return
+    setDeletingResourceId(resourceId)
+    setResourceManagementError("")
+    setResourceManagementNotice("")
+    try {
+      await apiRequest(`/resources/${resourceId}`, { method: "DELETE", token })
+      setMyResources((currentResources) =>
+        currentResources.filter((item) => item._id !== resourceId),
+      )
+      setResourceList((currentResources) =>
+        currentResources.filter((item) => item._id !== resourceId),
+      )
+      setResourceManagementNotice("Resource deleted.")
+    } catch (requestError) {
+      setResourceManagementError(requestError.message)
+    } finally {
+      setDeletingResourceId(null)
     }
   }
 
@@ -570,6 +879,92 @@ function ResourcesPage({ user, token, onLoginRequired }) {
           Curated academic material, organized for less searching and more
           learning.
         </p>
+        {user?.role === "admin" && (
+          <section
+            id="admin-approvals"
+            className="mt-10 scroll-mt-24 rounded-3xl border border-blue-200 bg-blue-50/70 p-6 dark:border-blue-900 dark:bg-blue-950/40 sm:p-8"
+          >
+            <p className="eyebrow">Admin tools</p>
+            <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-bold">Pending resource approvals</h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                  Review uploads before they appear in the public library.
+                </p>
+              </div>
+              <span className="rounded-full bg-white px-3 py-1 text-sm font-semibold text-blue-700 dark:bg-slate-900 dark:text-blue-300">
+                {pendingResources.length} pending
+              </span>
+            </div>
+            {pendingResourcesError && (
+              <p role="alert" className="mt-4 text-sm text-red-600">
+                {pendingResourcesError}
+              </p>
+            )}
+            {reviewNotice && (
+              <p role="status" className="mt-4 text-sm text-emerald-700 dark:text-emerald-400">
+                {reviewNotice}
+              </p>
+            )}
+            {pendingResourcesLoading ? (
+              <p className="mt-5 text-slate-500">Loading pending resources...</p>
+            ) : pendingResources.length === 0 && !pendingResourcesError ? (
+              <p className="mt-5 text-slate-500">There are no resources awaiting review.</p>
+            ) : (
+              <div className="mt-5 grid gap-4 md:grid-cols-2">
+                {pendingResources.map((resource) => (
+                  <article
+                    key={resource._id}
+                    className="rounded-2xl border border-blue-100 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+                  >
+                    <p className="text-xs font-bold uppercase text-blue-600">
+                      {resource.course?.code || "Course"}
+                      {resource.course?.title ? ` · ${resource.course.title}` : ""}
+                    </p>
+                    <h3 className="mt-2 text-lg font-bold">{resource.title}</h3>
+                    {resource.description && (
+                      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                        {resource.description}
+                      </p>
+                    )}
+                    <p className="mt-3 text-sm text-slate-500">
+                      Uploaded by {resource.uploadedBy?.name || "Unknown user"}
+                      {resource.uploadedBy?.email ? ` (${resource.uploadedBy.email})` : ""}
+                    </p>
+                    {resource.fileUrl && (
+                      <a
+                        href={resource.fileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-3 inline-flex text-sm font-semibold text-blue-600 hover:underline"
+                      >
+                        Preview resource
+                      </a>
+                    )}
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      <button
+                        type="button"
+                        disabled={reviewingResourceId !== null}
+                        onClick={() => reviewPendingResource(resource._id, "approved")}
+                        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                      >
+                        {reviewingResourceId === resource._id ? "Saving..." : "Approve"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reviewingResourceId !== null}
+                        onClick={() => reviewPendingResource(resource._id, "rejected")}
+                        className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:border-red-900"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
         <div className="mt-8 max-w-2xl">
           <label htmlFor="resource-search" className="sr-only">
             Search resources
@@ -588,8 +983,8 @@ function ResourcesPage({ user, token, onLoginRequired }) {
             />
           </div>
           <p aria-live="polite" className="mt-2 min-h-5 text-sm text-slate-500">
-            {query.trim()
-              ? `${filteredResources.length} resource${filteredResources.length === 1 ? "" : "s"
+            {query.trim() && !loading && !error
+              ? `${resourceList.length} resource${resourceList.length === 1 ? "" : "s"
               } found`
               : ""}
           </p>
@@ -628,15 +1023,18 @@ function ResourcesPage({ user, token, onLoginRequired }) {
                 {resourceCategories.find(({ value }) => value === resource.category)?.label || "Other"}
               </p>
               <h2 className="mt-2 text-lg font-bold">{resource.title}</h2>
-              <p className="mt-2 text-sm text-slate-500">
-                {resource.course?.code || resource.course?.title || "Course"}
+              <p className="mt-2 text-sm font-medium text-slate-500">
+                {resource.course?.code || "Course"}
               </p>
+              {resource.course?.title && (
+                <p className="text-sm text-slate-500">{resource.course.title}</p>
+              )}
               {resource.description && (
                 <p className="mt-3 line-clamp-3 text-sm text-slate-500">{resource.description}</p>
               )}
               {resource.fileUrl && (
                 <a
-                  href={resource.downloadUrl || resource.fileUrl}
+                  href={resource.fileUrl}
                   target="_blank"
                   rel="noreferrer"
                   download={resource.fileName || true}
@@ -659,6 +1057,60 @@ function ResourcesPage({ user, token, onLoginRequired }) {
             </p>
           )}
         </div>
+        <section className="mt-16 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+          <p className="eyebrow">Course catalog</p>
+          <h2 className="mt-2 text-2xl font-bold">Add a course</h2>
+          {!user ? (
+            <div className="mt-4">
+              <p className="text-slate-600 dark:text-slate-300">
+                Sign in to add courses to the catalog.
+              </p>
+              <button
+                type="button"
+                onClick={onLoginRequired}
+                className="primary-button mt-5"
+              >
+                Log in to add a course
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={submitCourse} className="mt-5 grid gap-4 sm:grid-cols-2">
+              <label className="text-sm font-semibold">
+                Course name
+                <input required name="title" className="field" />
+              </label>
+              <label className="text-sm font-semibold">
+                Course code
+                <input required name="code" className="field" />
+              </label>
+              <label className="text-sm font-semibold">
+                Department
+                <input name="department" className="field" />
+              </label>
+              <label className="text-sm font-semibold">
+                Instructor
+                <input name="instructor" className="field" />
+              </label>
+              <label className="text-sm font-semibold sm:col-span-2">
+                Description
+                <textarea name="description" rows="3" className="field resize-y" />
+              </label>
+              {courseError && (
+                <p role="alert" className="text-sm text-red-600 sm:col-span-2">{courseError}</p>
+              )}
+              {courseNotice && (
+                <p role="status" className="text-sm text-emerald-700 sm:col-span-2">{courseNotice}</p>
+              )}
+              <button
+                type="submit"
+                disabled={creatingCourse}
+                className="primary-button sm:col-span-2 disabled:opacity-60"
+              >
+                {creatingCourse ? "Adding course..." : "Add course"}
+              </button>
+            </form>
+          )}
+        </section>
         <section className="mt-16 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:p-8">
           <p className="eyebrow">Share study material</p>
           <h2 className="mt-2 text-2xl font-bold">Upload a resource</h2>
@@ -686,8 +1138,10 @@ function ResourcesPage({ user, token, onLoginRequired }) {
               </label>
               <label className="text-sm font-semibold">
                 Course
-                <select required name="course" className="field">
-                  <option value="">Select a course</option>
+                <select required name="course" className="field" disabled={coursesLoading || courses.length === 0}>
+                  <option value="">
+                    {coursesLoading ? "Loading courses..." : "Select a course"}
+                  </option>
                   {courses.map((course) => (
                     <option key={course._id} value={course._id}>
                       {course.code} — {course.title}
@@ -695,6 +1149,16 @@ function ResourcesPage({ user, token, onLoginRequired }) {
                   ))}
                 </select>
               </label>
+              {courseLoadError && (
+                <p role="alert" className="text-sm text-red-600 sm:col-span-2">
+                  Could not load courses: {courseLoadError}
+                </p>
+              )}
+              {!coursesLoading && !courseLoadError && courses.length === 0 && (
+                <p className="text-sm text-amber-700 sm:col-span-2">
+                  No courses are available yet. Add a course above before uploading a resource.
+                </p>
+              )}
               <label className="text-sm font-semibold">
                 Category
                 <select name="category" className="field" defaultValue="notes">
@@ -733,6 +1197,145 @@ function ResourcesPage({ user, token, onLoginRequired }) {
             </form>
           )}
         </section>
+        {user && (
+          <section className="mt-16">
+            <p className="eyebrow">Your contributions</p>
+            <h2 className="mt-2 text-2xl font-bold">My uploads</h2>
+            {resourceManagementError && (
+              <p role="alert" className="mt-4 text-sm text-red-600">
+                {resourceManagementError}
+              </p>
+            )}
+            {resourceManagementNotice && (
+              <p role="status" className="mt-4 text-sm text-emerald-700">
+                {resourceManagementNotice}
+              </p>
+            )}
+            {myResourcesLoading && (
+              <p className="mt-4 text-slate-500">Loading your uploads...</p>
+            )}
+            {myResourcesError && (
+              <p role="alert" className="mt-4 text-sm text-red-600">{myResourcesError}</p>
+            )}
+            {!myResourcesLoading && !myResourcesError && myResources.length === 0 && (
+              <p className="mt-4 text-slate-500">You haven’t uploaded any resources yet.</p>
+            )}
+            <div className="mt-5 grid gap-5 md:grid-cols-2">
+              {myResources.map((resource) => (
+                <article
+                  key={resource._id}
+                  className="rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <h3 className="font-bold">{resource.title}</h3>
+                      <p className="mt-1 text-sm font-medium text-slate-500">
+                        {resource.course?.code || "Course"}
+                      </p>
+                      {resource.course?.title && (
+                        <p className="text-sm text-slate-500">{resource.course.title}</p>
+                      )}
+                    </div>
+                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                      {resource.status}
+                    </span>
+                  </div>
+                  <div className="mt-4 flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingResourceId(
+                          editingResourceId === resource._id ? null : resource._id,
+                        )
+                        setResourceManagementError("")
+                      }}
+                      className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:border-blue-500 hover:text-blue-600 dark:border-slate-700"
+                    >
+                      {editingResourceId === resource._id ? "Cancel edit" : "Edit"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingResourceId === resource._id}
+                      onClick={() => deleteMyResource(resource._id)}
+                      className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:border-red-900"
+                    >
+                      {deletingResourceId === resource._id ? "Deleting..." : "Delete"}
+                    </button>
+                  </div>
+                  {editingResourceId === resource._id && (
+                    <form
+                      onSubmit={(event) => submitResourceUpdate(event, resource._id)}
+                      className="mt-5 grid gap-4 border-t border-slate-200 pt-5 dark:border-slate-800"
+                    >
+                      <label className="text-sm font-semibold">
+                        Title
+                        <input
+                          required
+                          name="title"
+                          defaultValue={resource.title}
+                          className="field"
+                        />
+                      </label>
+                      <label className="text-sm font-semibold">
+                        Course
+                        <select
+                          required
+                          name="course"
+                          defaultValue={resource.course?._id || ""}
+                          className="field"
+                        >
+                          <option value="">Select a course</option>
+                          {courses.map((course) => (
+                            <option key={course._id} value={course._id}>
+                              {course.code} — {course.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-sm font-semibold">
+                        Category
+                        <select
+                          name="category"
+                          defaultValue={resource.category}
+                          className="field"
+                        >
+                          {resourceCategories.map(({ label, value }) => (
+                            <option key={value} value={value}>{label}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-sm font-semibold">
+                        Description
+                        <textarea
+                          name="description"
+                          rows="3"
+                          defaultValue={resource.description}
+                          className="field resize-y"
+                        />
+                      </label>
+                      <label className="text-sm font-semibold">
+                        Replace file (optional)
+                        <input
+                          name="file"
+                          type="file"
+                          accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.jpg,.jpeg,.png,.webp,.gif"
+                          className="field"
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={savingResource}
+                        className="primary-button disabled:opacity-60"
+                      >
+                        {savingResource ? "Saving..." : "Save changes"}
+                      </button>
+                    </form>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
       </section>
     </main>
   )
@@ -937,7 +1540,11 @@ function App() {
   )
   const [user, setUser] = useState(null)
   const [token, setToken] = useState(() => localStorage.getItem("studyhub-token"))
-  const [authMode, setAuthMode] = useState(null)
+  const [authMode, setAuthMode] = useState(() =>
+    new URLSearchParams(window.location.search).has("resetToken")
+      ? "reset-password"
+      : null,
+  )
 
   useEffect(() => {
     if (!token) return
@@ -961,6 +1568,10 @@ function App() {
     localStorage.setItem("studyhub-token", result.token)
     setToken(result.token)
     setUser(result.user)
+  }
+
+  function handleProfileUpdated(updatedUser) {
+    setUser(updatedUser)
   }
 
   function handleLogout() {
@@ -997,9 +1608,11 @@ function App() {
         page={page}
         dark={dark}
         user={user}
+        token={token}
         authMode={authMode}
         onAuthModeChange={setAuthMode}
         onLogin={handleLogin}
+        onProfileUpdated={handleProfileUpdated}
         onLogout={handleLogout}
         onThemeToggle={toggleTheme}
       />

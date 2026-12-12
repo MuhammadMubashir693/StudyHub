@@ -36,10 +36,6 @@ exports.createCourse = async (req, res) => {
     const existing = await Course.findOne({ code: code.trim().toUpperCase() });
     if (existing) return res.status(409).json({ message: 'Course code already exists' });
     const course = await Course.create({ title: title.trim(), code: code.trim(), description, department, instructor });
-    await writeAdminLog(req.user._id, 'course.create', 'course', course._id, {
-      title: course.title,
-      code: course.code,
-    });
     res.status(201).json({ course });
   } catch (error) {
     res.status(500).json({ message: error.message });
