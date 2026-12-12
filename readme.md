@@ -9,7 +9,8 @@ resource metadata, ratings, and admin logs. Cloudinary stores uploaded files.
 - Create an account to upload resources and manage your own uploads.
 - Contact the StudyHub team; contact submissions are saved in MongoDB and
   forwarded by email.
-- Admins can approve or reject pending resource uploads.
+- Admins can approve or reject pending resource uploads, edit account names,
+  emails, and roles, and delete accounts.
 
 ## Project layout
 
@@ -95,7 +96,10 @@ npm run make-admin -- your-account-email@example.com
 The script uses the MongoDB database configured by `backend/.env`. For a
 deployed app, make sure it points to the production database before running
 the command. Log out and back in after promotion. Admins see **Admin approvals**
-in the site navigation and can review pending resources there.
+in the site navigation. The admin panel includes pending resource approvals
+and account management. Admins cannot delete their own account or remove the
+last admin; deleting another account also deletes that user's resources and
+uploaded files.
 
 ## Deploy
 

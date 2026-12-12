@@ -6,6 +6,20 @@ const AdminLog = require('../models/AdminLog');
 const ContactMessage = require('../models/ContactMessage');
 const { deleteFile } = require('../config/cloudinary');
 const writeAdminLog = require('../utils/writeAdminLog');
+const { isValidEmail, validateRequiredString } = require('../utils/validators');
+
+const canChangeAdminRole = async (req, res, user, nextRole) => {
+  if (user.role !== 'admin' || nextRole !== 'student') return true;
+  if (user._id.toString() === req.user._id.toString()) {
+    res.status(400).json({ message: 'You cannot change your own admin role' });
+    return false;
+  }
+  if (await User.countDocuments({ role: 'admin' }) <= 1) {
+    res.status(409).json({ message: 'Cannot remove the last admin account' });
+    return false;
+  }
+  return true;
+};
 
 exports.getLogs = async (req, res) => {
   try {
@@ -65,17 +79,54 @@ exports.updateUserRole = async (req, res) => {
     if (!['student', 'admin'].includes(req.body.role)) {
       return res.status(400).json({ message: 'Role must be student or admin' });
     }
-    const user = await User.findByIdAndUpdate(
-      req.params.id,
-      { role: req.body.role },
-      { new: true, runValidators: true }
-    ).select('-password');
+    const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
+    if (!(await canChangeAdminRole(req, res, user, req.body.role))) return;
+    user.role = req.body.role;
+    await user.save();
     await writeAdminLog(req.user._id, 'user.role.update', 'user', user._id, {
       role: user.role,
     });
     res.json({ user });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'That email address is already in use' });
+    }
+    res.status(500).json({ message: error.message });
+  }
+};
+
+exports.updateUser = async (req, res) => {
+  try {
+    const { name, email, role } = req.body || {};
+    if (!validateRequiredString(name, 2) || name.trim().length > 100) {
+      return res.status(400).json({ message: 'Name must be between 2 and 100 characters' });
+    }
+    if (!isValidEmail(email) || email.trim().length > 254) {
+      return res.status(400).json({ message: 'A valid email address is required' });
+    }
+    if (!['student', 'admin'].includes(role)) {
+      return res.status(400).json({ message: 'Role must be student or admin' });
+    }
+
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    if (!(await canChangeAdminRole(req, res, user, role))) return;
+
+    user.name = name.trim();
+    user.email = email.trim().toLowerCase();
+    user.role = role;
+    await user.save();
+    await writeAdminLog(req.user._id, 'user.update', 'user', user._id, {
+      name: user.name,
+      email: user.email,
+      role: user.role,
+    });
+    res.json({ user });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'That email address is already in use' });
+    }
     res.status(500).json({ message: error.message });
   }
 };
@@ -84,13 +135,27 @@ exports.deleteUser = async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'User not found' });
+    if (user._id.toString() === req.user._id.toString()) {
+      return res.status(400).json({ message: 'You cannot delete your own account' });
+    }
+    if (
+      user.role === 'admin' &&
+      (await User.countDocuments({ role: 'admin' })) <= 1
+    ) {
+      return res.status(409).json({ message: 'Cannot delete the last admin account' });
+    }
     const resources = await Resource.find({ uploadedBy: user._id });
     for (const resource of resources) {
       if (resource.storageProvider === 'cloudinary' && resource.filePublicId) {
         await deleteFile(resource.filePublicId, resource.fileResourceType);
       }
     }
-    await Rating.deleteMany({ resource: { $in: resources.map((resource) => resource._id) } });
+    await Rating.deleteMany({
+      $or: [
+        { resource: { $in: resources.map((resource) => resource._id) } },
+        { user: user._id },
+      ],
+    });
     await Resource.deleteMany({ uploadedBy: user._id });
     await user.deleteOne();
     await writeAdminLog(req.user._id, 'user.delete', 'user', user._id, {

@@ -11,6 +11,7 @@ router.get('/dashboard', adminController.getDashboardStats);
 router.get('/logs', adminController.getLogs);
 router.get('/messages', adminController.getContactMessages);
 router.get('/users', adminController.getUsers);
+router.put('/users/:id', adminController.updateUser);
 router.put('/users/:id/role', adminController.updateUserRole);
 router.patch('/users/:id/role', adminController.updateUserRole);
 router.delete('/users/:id', adminController.deleteUser);

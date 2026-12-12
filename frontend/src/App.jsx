@@ -114,7 +114,7 @@ function Header({
           ...navigation,
           {
             id: "admin-approvals",
-            label: "Admin approvals",
+            label: "Admin panel",
             href: "resources.html#admin-approvals",
           },
         ]
@@ -622,7 +622,7 @@ function HomePage() {
   )
 }
 
-function ResourcesPage({ user, token, onLoginRequired }) {
+function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
   const [filter, setFilter] = useState("")
   const [query, setQuery] = useState("")
   const [resourceList, setResourceList] = useState([])
@@ -639,6 +639,13 @@ function ResourcesPage({ user, token, onLoginRequired }) {
   const [pendingResourcesError, setPendingResourcesError] = useState("")
   const [reviewingResourceId, setReviewingResourceId] = useState(null)
   const [reviewNotice, setReviewNotice] = useState("")
+  const [adminUsers, setAdminUsers] = useState([])
+  const [adminUsersLoading, setAdminUsersLoading] = useState(false)
+  const [adminUsersError, setAdminUsersError] = useState("")
+  const [adminUsersNotice, setAdminUsersNotice] = useState("")
+  const [editingAdminUserId, setEditingAdminUserId] = useState(null)
+  const [savingAdminUserId, setSavingAdminUserId] = useState(null)
+  const [deletingAdminUserId, setDeletingAdminUserId] = useState(null)
   const [courses, setCourses] = useState([])
   const [coursesLoading, setCoursesLoading] = useState(true)
   const [courseLoadError, setCourseLoadError] = useState("")
@@ -726,6 +733,32 @@ function ResourcesPage({ user, token, onLoginRequired }) {
   }, [token, user?.role])
 
   useEffect(() => {
+    if (!token || user?.role !== "admin") {
+      setAdminUsers([])
+      setAdminUsersLoading(false)
+      setAdminUsersError("")
+      return
+    }
+
+    let active = true
+    setAdminUsersLoading(true)
+    setAdminUsersError("")
+    apiRequest("/admin/users", { token })
+      .then(({ users: result }) => {
+        if (active) setAdminUsers(result)
+      })
+      .catch((requestError) => {
+        if (active) setAdminUsersError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setAdminUsersLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [token, user?.role])
+
+  useEffect(() => {
     if (user?.role === "admin" && window.location.hash === "#admin-approvals") {
       document.getElementById("admin-approvals")?.scrollIntoView()
     }
@@ -766,6 +799,59 @@ function ResourcesPage({ user, token, onLoginRequired }) {
       setPendingResourcesError(requestError.message)
     } finally {
       setReviewingResourceId(null)
+    }
+  }
+
+  async function updateAdminUser(event, accountId) {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    const account = adminUsers.find((item) => item._id === accountId)
+    if (!account) return
+    const updatedFields = Object.fromEntries(formData)
+    if (accountId === user?._id) updatedFields.role = account.role
+
+    setSavingAdminUserId(accountId)
+    setAdminUsersError("")
+    setAdminUsersNotice("")
+    try {
+      const { user: updatedUser } = await apiRequest(`/admin/users/${accountId}`, {
+        method: "PUT",
+        token,
+        body: JSON.stringify(updatedFields),
+      })
+      setAdminUsers((currentUsers) =>
+        currentUsers.map((item) => item._id === accountId ? updatedUser : item),
+      )
+      if (accountId === user?._id) onAdminUserUpdated(updatedUser)
+      setEditingAdminUserId(null)
+      setAdminUsersNotice(`Updated ${updatedUser.name}'s account.`)
+    } catch (requestError) {
+      setAdminUsersError(requestError.message)
+    } finally {
+      setSavingAdminUserId(null)
+    }
+  }
+
+  async function deleteAdminUser(account) {
+    if (account._id === user?._id) return
+    const confirmed = window.confirm(
+      `Permanently delete ${account.name}'s account? Their uploaded resources and files will also be deleted.`,
+    )
+    if (!confirmed) return
+
+    setDeletingAdminUserId(account._id)
+    setAdminUsersError("")
+    setAdminUsersNotice("")
+    try {
+      await apiRequest(`/admin/users/${account._id}`, { method: "DELETE", token })
+      setAdminUsers((currentUsers) =>
+        currentUsers.filter((item) => item._id !== account._id),
+      )
+      setAdminUsersNotice(`${account.name}'s account was deleted.`)
+    } catch (requestError) {
+      setAdminUsersError(requestError.message)
+    } finally {
+      setDeletingAdminUserId(null)
     }
   }
 
@@ -896,6 +982,12 @@ function ResourcesPage({ user, token, onLoginRequired }) {
                 {pendingResources.length} pending
               </span>
             </div>
+            <a
+              href="#admin-users"
+              className="mt-3 inline-flex text-sm font-semibold text-blue-700 hover:underline dark:text-blue-300"
+            >
+              Manage accounts
+            </a>
             {pendingResourcesError && (
               <p role="alert" className="mt-4 text-sm text-red-600">
                 {pendingResourcesError}
@@ -963,6 +1055,150 @@ function ResourcesPage({ user, token, onLoginRequired }) {
                 ))}
               </div>
             )}
+            <section
+              id="admin-users"
+              className="mt-10 border-t border-blue-200 pt-8 dark:border-blue-900"
+            >
+              <p className="eyebrow">Admin tools</p>
+              <h3 className="mt-2 text-2xl font-bold">Manage accounts</h3>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                Edit account names, emails, and roles, or permanently delete accounts.
+                Your own admin role and account cannot be deleted here.
+              </p>
+              {adminUsersError && (
+                <p role="alert" className="mt-4 text-sm text-red-600">
+                  {adminUsersError}
+                </p>
+              )}
+              {adminUsersNotice && (
+                <p role="status" className="mt-4 text-sm text-emerald-700 dark:text-emerald-400">
+                  {adminUsersNotice}
+                </p>
+              )}
+              {adminUsersLoading ? (
+                <p className="mt-5 text-slate-500">Loading accounts...</p>
+              ) : adminUsers.length === 0 && !adminUsersError ? (
+                <p className="mt-5 text-slate-500">No accounts found.</p>
+              ) : (
+                <div className="mt-5 grid gap-4 md:grid-cols-2">
+                  {adminUsers.map((account) => {
+                    const isCurrentAccount = account._id === user?._id
+                    const isEditing = editingAdminUserId === account._id
+                    return (
+                      <article
+                        key={account._id}
+                        className="rounded-2xl border border-blue-100 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <h4 className="truncate font-bold">
+                              {account.name}
+                              {isCurrentAccount && (
+                                <span className="ml-2 text-xs font-medium text-slate-500">
+                                  (you)
+                                </span>
+                              )}
+                            </h4>
+                            <p className="mt-1 break-all text-sm text-slate-500">
+                              {account.email}
+                            </p>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold capitalize text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                            {account.role}
+                          </span>
+                        </div>
+                        {isEditing ? (
+                          <form
+                            onSubmit={(event) => updateAdminUser(event, account._id)}
+                            className="mt-5 grid gap-4 border-t border-slate-200 pt-5 dark:border-slate-800"
+                          >
+                            <label className="text-sm font-semibold">
+                              Full name
+                              <input
+                                required
+                                minLength="2"
+                                maxLength="100"
+                                name="name"
+                                defaultValue={account.name}
+                                className="field"
+                              />
+                            </label>
+                            <label className="text-sm font-semibold">
+                              Email
+                              <input
+                                required
+                                type="email"
+                                name="email"
+                                defaultValue={account.email}
+                                className="field"
+                              />
+                            </label>
+                            <label className="text-sm font-semibold">
+                              Role
+                              <select
+                                name="role"
+                                defaultValue={account.role}
+                                disabled={isCurrentAccount}
+                                className="field"
+                              >
+                                <option value="student">Student</option>
+                                <option value="admin">Admin</option>
+                              </select>
+                              {isCurrentAccount && (
+                                <span className="mt-1 block text-xs font-normal text-slate-500">
+                                  Your own admin role cannot be changed here.
+                                </span>
+                              )}
+                            </label>
+                            <div className="flex flex-wrap gap-3">
+                              <button
+                                type="submit"
+                                disabled={savingAdminUserId !== null}
+                                className="primary-button disabled:opacity-60"
+                              >
+                                {savingAdminUserId === account._id ? "Saving..." : "Save changes"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingAdminUserId(null)}
+                                disabled={savingAdminUserId !== null}
+                                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold dark:border-slate-700"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="mt-4 flex flex-wrap gap-3">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingAdminUserId(account._id)
+                                setAdminUsersError("")
+                                setAdminUsersNotice("")
+                              }}
+                              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:border-blue-500 hover:text-blue-600 dark:border-slate-700"
+                            >
+                              Edit account
+                            </button>
+                            {!isCurrentAccount && (
+                              <button
+                                type="button"
+                                disabled={deletingAdminUserId !== null}
+                                onClick={() => deleteAdminUser(account)}
+                                className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:border-red-900"
+                              >
+                                {deletingAdminUserId === account._id ? "Deleting..." : "Delete account"}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </article>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
           </section>
         )}
         <div className="mt-8 max-w-2xl">
@@ -1587,6 +1823,7 @@ function App() {
             user={user}
             token={token}
             onLoginRequired={() => setAuthMode("login")}
+            onAdminUserUpdated={handleProfileUpdated}
           />
         )
       : page === "about"
