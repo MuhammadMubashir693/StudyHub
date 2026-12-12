@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { apiRequest } from "./api"
 
 const navigation = [
   { id: "home", label: "Home", href: "index.html" },
@@ -47,14 +48,17 @@ const resources = [
 ]
 
 const categories = [
-  "All",
-  "Past Papers",
-  "Books",
-  "Slides",
-  "Notes",
-  "CDFs",
-  "External Links",
+  { label: "All", value: "" },
+  { label: "Past Papers", value: "past-paper" },
+  { label: "Books", value: "book" },
+  { label: "Slides", value: "slides" },
+  { label: "Notes", value: "notes" },
+  { label: "CDFs", value: "cdf" },
+  { label: "Assignments", value: "assignment" },
+  { label: "Other", value: "other" },
 ]
+
+const resourceCategories = categories.filter(({ value }) => value)
 
 const iconPaths = {
   book: (
@@ -91,19 +95,57 @@ function Icon({ name, className = "size-5" }) {
   )
 }
 
-function Header({ page, dark, onThemeToggle }) {
+function Header({
+  page,
+  dark,
+  user,
+  authMode,
+  onAuthModeChange,
+  onLogin,
+  onLogout,
+  onThemeToggle,
+}) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const [authMode, setAuthMode] = useState(null)
+  const [authForm, setAuthForm] = useState({ name: "", email: "", password: "" })
+  const [authError, setAuthError] = useState("")
+  const [authSubmitting, setAuthSubmitting] = useState(false)
   const dialogRef = useRef(null)
 
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (authMode && !dialog.open) dialog.showModal()
+    if (!authMode && dialog.open) dialog.close()
+  }, [authMode])
+
   function openAuth(mode) {
-    setAuthMode(mode)
-    dialogRef.current?.showModal()
+    setAuthForm({ name: "", email: "", password: "" })
+    setAuthError("")
+    onAuthModeChange(mode)
   }
 
   function closeAuth() {
     dialogRef.current?.close()
-    setAuthMode(null)
+    onAuthModeChange(null)
+  }
+
+  async function submitAuth(event) {
+    event.preventDefault()
+    setAuthError("")
+    setAuthSubmitting(true)
+    try {
+      const mode = authMode === "signup" ? "register" : "login"
+      const result = await apiRequest(`/auth/${mode}`, {
+        method: "POST",
+        body: JSON.stringify(authForm),
+      })
+      onLogin(result)
+      closeAuth()
+    } catch (error) {
+      setAuthError(error.message)
+    } finally {
+      setAuthSubmitting(false)
+    }
   }
 
   return (
@@ -148,20 +190,37 @@ function Header({ page, dark, onThemeToggle }) {
             >
               <Icon name={dark ? "sun" : "moon"} />
             </button>
-            <button
-              type="button"
-              onClick={() => openAuth("signup")}
-              className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-blue-600 sm:block"
-            >
-              Sign Up
-            </button>
-            <button
-              type="button"
-              onClick={() => openAuth("login")}
-              className="hidden rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 sm:block"
-            >
-              Login
-            </button>
+            {user ? (
+              <>
+                <span className="hidden max-w-36 truncate text-sm text-slate-500 lg:block">
+                  {user.email}
+                </span>
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="hidden rounded-lg bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-700 sm:block dark:bg-slate-800 dark:text-slate-200"
+                >
+                  Log out
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAuth("signup")}
+                  className="hidden rounded-lg px-3 py-2 text-sm font-semibold text-blue-600 sm:block"
+                >
+                  Sign Up
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuth("login")}
+                  className="hidden rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 sm:block"
+                >
+                  Login
+                </button>
+              </>
+            )}
             <button
               type="button"
               id="menu-toggle"
@@ -194,12 +253,38 @@ function Header({ page, dark, onThemeToggle }) {
                 {item.label}
               </a>
             ))}
+            {user ? (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="mt-2 block w-full rounded-lg px-3 py-3 text-left font-semibold text-blue-600"
+              >
+                Log out ({user.email})
+              </button>
+            ) : (
+              <div className="mt-2 flex gap-3 px-3">
+                <button
+                  type="button"
+                  onClick={() => openAuth("signup")}
+                  className="font-semibold text-blue-600"
+                >
+                  Sign Up
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuth("login")}
+                  className="font-semibold text-blue-600"
+                >
+                  Login
+                </button>
+              </div>
+            )}
           </nav>
         )}
       </header>
       <dialog
         ref={dialogRef}
-        onClose={() => setAuthMode(null)}
+        onClose={() => onAuthModeChange(null)}
         onClick={(event) => {
           if (event.target === dialogRef.current) closeAuth()
         }}
@@ -224,21 +309,64 @@ function Header({ page, dark, onThemeToggle }) {
               <Icon name="close" />
             </button>
           </div>
-          <p className="mt-4 leading-7 text-slate-600 dark:text-slate-300">
-            {authMode === "signup"
-              ? "Account creation is not available in this frontend preview yet."
-              : "Login is not available in this frontend preview yet."}
-          </p>
-          <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-200">
-            Authentication will be connected in a future development phase.
-          </div>
-          <button
-            type="button"
-            onClick={closeAuth}
-            className="mt-6 w-full rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700"
-          >
-            Got it
-          </button>
+          <form onSubmit={submitAuth} className="mt-6 space-y-4">
+            {authMode === "signup" && (
+              <label className="block text-sm font-semibold">
+                Name
+                <input
+                  required
+                  minLength={2}
+                  value={authForm.name}
+                  onChange={(event) =>
+                    setAuthForm({ ...authForm, name: event.target.value })
+                  }
+                  className="field"
+                  autoComplete="name"
+                />
+              </label>
+            )}
+            <label className="block text-sm font-semibold">
+              Account email
+              <input
+                required
+                type="email"
+                value={authForm.email}
+                onChange={(event) =>
+                  setAuthForm({ ...authForm, email: event.target.value })
+                }
+                className="field"
+                autoComplete="email"
+              />
+            </label>
+            <label className="block text-sm font-semibold">
+              Password
+              <input
+                required
+                minLength={6}
+                type="password"
+                value={authForm.password}
+                onChange={(event) =>
+                  setAuthForm({ ...authForm, password: event.target.value })
+                }
+                className="field"
+                autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+              />
+            </label>
+            {authError && (
+              <p role="alert" className="text-sm text-red-600">{authError}</p>
+            )}
+            <button
+              type="submit"
+              disabled={authSubmitting}
+              className="w-full rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+            >
+              {authSubmitting
+                ? "Please wait..."
+                : authMode === "signup"
+                  ? "Create account"
+                  : "Log in"}
+            </button>
+          </form>
         </div>
       </dialog>
     </>
@@ -360,21 +488,78 @@ function HomePage() {
   )
 }
 
-function ResourcesPage() {
-  const [filter, setFilter] = useState("All")
+function ResourcesPage({ user, token, onLoginRequired }) {
+  const [filter, setFilter] = useState("")
   const [query, setQuery] = useState("")
-  const filteredResources = useMemo(
-    () =>
-      resources.filter((resource) => {
-        const categoryMatches = filter === "All" || resource.category === filter
-        const searchMatches =
-          `${resource.category} ${resource.title} Course Details to be added`
-            .toLowerCase()
-            .includes(query.trim().toLowerCase())
-        return categoryMatches && searchMatches
-      }),
-    [filter, query],
-  )
+  const [resourceList, setResourceList] = useState([])
+  const [courses, setCourses] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [uploadError, setUploadError] = useState("")
+  const [uploadNotice, setUploadNotice] = useState("")
+  const [uploading, setUploading] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    const params = new URLSearchParams()
+    if (query.trim()) params.set("search", query.trim())
+    if (filter) params.set("category", filter)
+    setLoading(true)
+    setError("")
+    apiRequest(`/resources?${params}`)
+      .then(({ resources: result }) => {
+        if (active) setResourceList(result)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [filter, query])
+
+  useEffect(() => {
+    let active = true
+    apiRequest("/courses")
+      .then(({ courses: result }) => {
+        if (active) setCourses(result)
+      })
+      .catch(() => {
+        if (active) setCourses([])
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function submitResource(event) {
+    event.preventDefault()
+    if (!user) {
+      onLoginRequired()
+      return
+    }
+    setUploading(true)
+    setUploadError("")
+    setUploadNotice("")
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    try {
+      await apiRequest("/resources", {
+        method: "POST",
+        token,
+        body: formData,
+      })
+      form.reset()
+      setUploadNotice("Your resource was submitted for review.")
+    } catch (requestError) {
+      setUploadError(requestError.message)
+    } finally {
+      setUploading(false)
+    }
+  }
 
   return (
     <main>
@@ -414,51 +599,140 @@ function ResourcesPage() {
             <button
               key={category}
               type="button"
-              onClick={() => setFilter(category)}
-              aria-pressed={filter === category}
-              className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${filter === category
+              onClick={() => setFilter(category.value)}
+              aria-pressed={filter === category.value}
+              className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${filter === category.value
                   ? "bg-blue-600 text-white"
                   : "border border-slate-200 dark:border-slate-700"
                 }`}
             >
-              {category}
+              {category.label}
             </button>
           ))}
         </div>
         <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {filteredResources.map((resource) => (
+          {resourceList.map((resource) => (
             <article
-              key={resource.title}
+              key={resource._id}
               className="rounded-2xl border border-slate-200 bg-white p-6 transition hover:-translate-y-1 hover:shadow-xl dark:border-slate-800 dark:bg-slate-900"
             >
               <div className="flex justify-between">
                 <span
-                  className={`grid size-12 place-items-center rounded-2xl font-bold text-white ${resource.color}`}
+                  className="grid size-12 place-items-center rounded-2xl bg-blue-600 font-bold text-white"
                 >
-                  {resource.initial}
+                  {resource.title.slice(0, 2).toUpperCase()}
                 </span>
-                <span className="text-xs font-bold text-slate-500">
-                  PLACEHOLDER
-                </span>
+                <span className="text-xs font-bold text-slate-500">AVAILABLE</span>
               </div>
               <p className="mt-6 text-xs font-bold text-blue-600 uppercase">
-                {resource.category}
+                {resourceCategories.find(({ value }) => value === resource.category)?.label || "Other"}
               </p>
               <h2 className="mt-2 text-lg font-bold">{resource.title}</h2>
               <p className="mt-2 text-sm text-slate-500">
-                Course · Details to be added
+                {resource.course?.code || resource.course?.title || "Course"}
               </p>
-              <p className="mt-6 text-sm text-slate-500">
-                Resource link placeholder
-              </p>
+              {resource.description && (
+                <p className="mt-3 line-clamp-3 text-sm text-slate-500">{resource.description}</p>
+              )}
+              {resource.fileUrl && (
+                <a
+                  href={resource.downloadUrl || resource.fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  download={resource.fileName || true}
+                  className="mt-6 inline-flex rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+                >
+                  Download resource
+                </a>
+              )}
             </article>
           ))}
-          {filteredResources.length === 0 && (
+          {loading && (
+            <p className="text-slate-500 md:col-span-2 lg:col-span-3">Loading resources...</p>
+          )}
+          {error && (
+            <p role="alert" className="text-red-600 md:col-span-2 lg:col-span-3">{error}</p>
+          )}
+          {!loading && !error && resourceList.length === 0 && (
             <p className="text-slate-500 md:col-span-2 lg:col-span-3">
               No resources match your search.
             </p>
           )}
         </div>
+        <section className="mt-16 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+          <p className="eyebrow">Share study material</p>
+          <h2 className="mt-2 text-2xl font-bold">Upload a resource</h2>
+          {!user ? (
+            <div className="mt-4">
+              <p className="text-slate-600 dark:text-slate-300">
+                Create a free account or log in to share files. Anyone can browse and download approved resources.
+              </p>
+              <button
+                type="button"
+                onClick={onLoginRequired}
+                className="primary-button mt-5"
+              >
+                Log in to upload
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={submitResource} className="mt-5 grid gap-4 sm:grid-cols-2">
+              <p className="text-sm text-slate-500 sm:col-span-2">
+                Uploading as <strong>{user.email}</strong>
+              </p>
+              <label className="text-sm font-semibold">
+                Resource title
+                <input required name="title" className="field" />
+              </label>
+              <label className="text-sm font-semibold">
+                Course
+                <select required name="course" className="field">
+                  <option value="">Select a course</option>
+                  {courses.map((course) => (
+                    <option key={course._id} value={course._id}>
+                      {course.code} — {course.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm font-semibold">
+                Category
+                <select name="category" className="field" defaultValue="notes">
+                  {resourceCategories.map(({ label, value }) => (
+                    <option key={value} value={value}>{label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-sm font-semibold">
+                File (PDF, Office document, or image; max 20 MB)
+                <input
+                  required
+                  name="file"
+                  type="file"
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.jpg,.jpeg,.png,.webp,.gif"
+                  className="field"
+                />
+              </label>
+              <label className="text-sm font-semibold sm:col-span-2">
+                Description
+                <textarea name="description" rows="3" className="field resize-y" />
+              </label>
+              {uploadError && (
+                <p role="alert" className="text-sm text-red-600 sm:col-span-2">{uploadError}</p>
+              )}
+              {uploadNotice && (
+                <p role="status" className="text-sm text-emerald-700 sm:col-span-2">{uploadNotice}</p>
+              )}
+              <button
+                type="submit"
+                disabled={uploading}
+                className="primary-button sm:col-span-2 disabled:opacity-60"
+              >
+                {uploading ? "Uploading..." : "Submit resource"}
+              </button>
+            </form>
+          )}
+        </section>
       </section>
     </main>
   )
@@ -536,13 +810,37 @@ function AboutPage() {
   )
 }
 
-function ContactPage() {
+function ContactPage({ user, token }) {
+  const [form, setForm] = useState({ name: "", email: "", subject: "", message: "" })
   const [submitted, setSubmitted] = useState(false)
+  const [error, setError] = useState("")
+  const [sending, setSending] = useState(false)
 
-  function handleSubmit(event) {
+  useEffect(() => {
+    setForm((current) => ({
+      ...current,
+      name: user?.name || "",
+      email: user?.email || "",
+    }))
+  }, [user])
+
+  async function handleSubmit(event) {
     event.preventDefault()
-    event.currentTarget.reset()
-    setSubmitted(true)
+    setError("")
+    setSending(true)
+    try {
+      await apiRequest("/contact", {
+        method: "POST",
+        token,
+        body: JSON.stringify(form),
+      })
+      setSubmitted(true)
+      setForm((current) => ({ ...current, subject: "", message: "" }))
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSending(false)
+    }
   }
 
   return (
@@ -567,33 +865,62 @@ function ContactPage() {
           <div className="grid gap-5 sm:grid-cols-2">
             <label className="text-sm font-semibold">
               Name
-              <input required className="field" placeholder="Your name" />
+              <input
+                required
+                minLength={2}
+                maxLength={100}
+                className="field"
+                placeholder="Your name"
+                value={form.name}
+                readOnly={Boolean(user)}
+                onChange={(event) => setForm({ ...form, name: event.target.value })}
+              />
             </label>
             <label className="text-sm font-semibold">
-              Email
+              Email {user && <span className="font-normal text-slate-500">(your account email)</span>}
               <input
                 required
                 type="email"
+                maxLength={254}
                 className="field"
                 placeholder="you@example.com"
+                value={form.email}
+                readOnly={Boolean(user)}
+                onChange={(event) => setForm({ ...form, email: event.target.value })}
               />
             </label>
           </div>
           <label className="mt-5 block text-sm font-semibold">
             Subject
-            <input required className="field" placeholder="How can we help?" />
+            <input
+              required
+              maxLength={160}
+              className="field"
+              placeholder="How can we help?"
+              value={form.subject}
+              onChange={(event) => setForm({ ...form, subject: event.target.value })}
+            />
           </label>
           <label className="mt-5 block text-sm font-semibold">
             Message
             <textarea
               required
               rows="5"
+              maxLength={5000}
               className="field resize-none"
               placeholder="Write your message..."
+              value={form.message}
+              onChange={(event) => setForm({ ...form, message: event.target.value })}
             />
           </label>
-          <button type="submit" className="primary-button mt-5 w-full">
-            {submitted ? "Message sent — thank you!" : "Send message"}
+          {error && <p role="alert" className="mt-4 text-sm text-red-600">{error}</p>}
+          {submitted && (
+            <p role="status" className="mt-4 text-sm text-emerald-700">
+              Message sent — thank you!
+            </p>
+          )}
+          <button type="submit" disabled={sending} className="primary-button mt-5 w-full disabled:opacity-60">
+            {sending ? "Sending..." : "Send message"}
           </button>
         </form>
       </div>
@@ -608,14 +935,54 @@ function App() {
   const [dark, setDark] = useState(() =>
     document.documentElement.classList.contains("dark"),
   )
-  const Page =
+  const [user, setUser] = useState(null)
+  const [token, setToken] = useState(() => localStorage.getItem("studyhub-token"))
+  const [authMode, setAuthMode] = useState(null)
+
+  useEffect(() => {
+    if (!token) return
+    let active = true
+    apiRequest("/auth/me", { token })
+      .then(({ user: currentUser }) => {
+        if (active) setUser(currentUser)
+      })
+      .catch(() => {
+        if (active) {
+          localStorage.removeItem("studyhub-token")
+          setToken(null)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [token])
+
+  function handleLogin(result) {
+    localStorage.setItem("studyhub-token", result.token)
+    setToken(result.token)
+    setUser(result.user)
+  }
+
+  function handleLogout() {
+    localStorage.removeItem("studyhub-token")
+    setToken(null)
+    setUser(null)
+  }
+
+  const pageContent =
     page === "resources"
-      ? ResourcesPage
+      ? (
+          <ResourcesPage
+            user={user}
+            token={token}
+            onLoginRequired={() => setAuthMode("login")}
+          />
+        )
       : page === "about"
-        ? AboutPage
+        ? <AboutPage />
         : page === "contact"
-          ? ContactPage
-          : HomePage
+          ? <ContactPage user={user} token={token} />
+          : <HomePage />
 
   function toggleTheme() {
     const nextDark = !dark
@@ -626,8 +993,17 @@ function App() {
 
   return (
     <div className="page-shell">
-      <Header page={page} dark={dark} onThemeToggle={toggleTheme} />
-      <Page />
+      <Header
+        page={page}
+        dark={dark}
+        user={user}
+        authMode={authMode}
+        onAuthModeChange={setAuthMode}
+        onLogin={handleLogin}
+        onLogout={handleLogout}
+        onThemeToggle={toggleTheme}
+      />
+      {pageContent}
       <Footer />
     </div>
   )
