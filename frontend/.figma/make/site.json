@@ -1,0 +1,10 @@
+{
+  "description": "A student-focused academic resource hub for finding past papers, books, slides, notes, and study links, with contact and site information.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

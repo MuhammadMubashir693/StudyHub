@@ -1,0 +1,53 @@
+/* Load Tailwind and enable the app's class-based dark-theme variant. */
+@import 'tailwindcss';
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Define the custom brand colors used by the design system. */
+@theme {
+  --color-brand-50: #eff6ff;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+}
+
+/* Set site-wide defaults while allowing utility classes to override them. */
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  }
+
+  button,
+  a {
+    cursor: pointer;
+  }
+}
+
+/* Provide reusable layout, typography, button, and form components. */
+@layer components {
+  .page-shell {
+    @apply min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100;
+  }
+
+  .container-page {
+    @apply mx-auto max-w-7xl px-5 lg:px-8;
+  }
+
+  .eyebrow {
+    @apply text-sm font-bold tracking-wider text-blue-600 uppercase;
+  }
+
+  .page-title {
+    @apply mt-3 text-4xl leading-tight font-extrabold tracking-tight sm:text-5xl;
+  }
+
+  .primary-button {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:-translate-y-0.5 hover:bg-blue-700;
+  }
+
+  .field {
+    @apply mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100 dark:border-slate-700 dark:bg-slate-800 dark:focus:ring-blue-950;
+  }
+}
