@@ -6,7 +6,10 @@ resource metadata, ratings, and admin logs. Cloudinary stores uploaded files.
 ## Features
 
 - Browse and search approved study resources without an account.
-- Create an account to upload resources and manage your own uploads.
+- Browse resources 10, 20, or 50 at a time; sort by date, name, or rating.
+- Signed-in users can rate each resource from one to five stars.
+- Admins can add, edit, and delete courses, upload resources, and manage their
+  uploads.
 - Contact the StudyHub team; contact submissions are saved in MongoDB and
   forwarded by email.
 - Admins can approve or reject pending resource uploads, edit account names,
@@ -27,37 +30,37 @@ resource metadata, ratings, and admin logs. Cloudinary stores uploaded files.
 
 ## Run locally
 
-1. Configure the backend:
+1. Install the backend and frontend dependencies:
 
    ```bash
    cd backend
    npm ci
+   cd ../frontend
+   npm ci
+   ```
+
+2. Configure the backend:
+
+   ```bash
+   cd ../backend
    cp .env.example .env
    ```
 
    Edit `backend/.env` with your MongoDB, Cloudinary, and SMTP settings. Keep
    this file private and do not commit it.
 
-2. Start the API from the `backend/` directory:
+3. From the repository root, start both services:
 
    ```bash
-   npm run dev
+   cd ..
+   npm start
    ```
 
-   The API listens on port `5000` by default. Check
-   `http://localhost:5000/api/health` for its health response.
-
-3. In a second terminal, start the frontend:
-
-   ```bash
-   cd frontend
-   npm ci
-   npm run dev
-   ```
-
-   Vite serves the frontend at `http://localhost:5173`. The frontend defaults
-   to `http://localhost:5000/api`; set `VITE_API_URL` if your API uses a
-   different URL.
+   The API listens on port `5000` and Vite serves the frontend at
+   `http://localhost:5173`. During local development, Vite forwards `/api`
+   requests to the backend, so the browser uses the same origin for both
+   services. For deployment, set `VITE_API_URL` to the backend URL ending in
+   `/api`.
 
 ### Backend environment variables
 
@@ -95,11 +98,11 @@ npm run make-admin -- your-account-email@example.com
 
 The script uses the MongoDB database configured by `backend/.env`. For a
 deployed app, make sure it points to the production database before running
-the command. Log out and back in after promotion. Admins see **Admin approvals**
-in the site navigation. The admin panel includes pending resource approvals
-and account management. Admins cannot delete their own account or remove the
-last admin; deleting another account also deletes that user's resources and
-uploaded files.
+the command. Log out and back in after promotion. Admins see **Admin panel** in the site
+navigation. It includes pending resource approvals, course management, resource
+uploads, and account management. Admins cannot delete their own account or
+remove the last admin; deleting another account also deletes that user's
+resources and uploaded files.
 
 ## Deploy
 

@@ -1,6 +1,7 @@
 const Resource = require('../models/Resource');
 const Course = require('../models/Course');
 const Rating = require('../models/Rating');
+const mongoose = require('mongoose');
 const { uploadBuffer, deleteFile } = require('../config/cloudinary');
 const writeAdminLog = require('../utils/writeAdminLog');
 const { validateRequiredString } = require('../utils/validators');
@@ -19,7 +20,11 @@ const allowedResourceCategories = [
 exports.getResources = async (req, res) => {
   try {
     const filter = { status: 'approved' };
-    if (req.query.course) filter.course = req.query.course;
+    if (req.query.course) {
+      filter.course = mongoose.isValidObjectId(req.query.course)
+        ? new mongoose.Types.ObjectId(req.query.course)
+        : req.query.course;
+    }
     if (req.query.category) filter.category = req.query.category;
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
       const search = req.query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -32,11 +37,85 @@ exports.getResources = async (req, res) => {
         { course: { $in: matchingCourses.map((course) => course._id) } },
       ];
     }
-    const resources = await Resource.find(filter)
-      .populate('course', 'title code')
-      .populate('uploadedBy', 'name')
-      .sort({ createdAt: -1 });
-    res.json({ resources });
+
+    const requestedPage = Number(req.query.page);
+    const requestedLimit = Number(req.query.limit);
+    const pageSize = Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 50
+      ? requestedLimit
+      : 10;
+    const sortBy = ['date', 'name', 'rating'].includes(req.query.sort) ? req.query.sort : 'date';
+    const total = await Resource.countDocuments(filter);
+    const totalPages = Math.ceil(total / pageSize);
+    const page = Number.isInteger(requestedPage) && requestedPage > 0
+      ? Math.min(requestedPage, Math.max(totalPages, 1))
+      : 1;
+    const sort = sortBy === 'name'
+      ? { title: 1, _id: 1 }
+      : sortBy === 'rating'
+        ? { averageRating: -1, ratingCount: -1, createdAt: -1 }
+        : { createdAt: -1, _id: -1 };
+
+    const results = await Resource.aggregate([
+      { $match: filter },
+      {
+        $lookup: {
+          from: Rating.collection.name,
+          localField: '_id',
+          foreignField: 'resource',
+          as: 'resourceRatings',
+        },
+      },
+      {
+        $addFields: {
+          averageRating: { $ifNull: [{ $avg: '$resourceRatings.rating' }, 0] },
+          ratingCount: { $size: '$resourceRatings' },
+          myRating: req.user
+            ? {
+                $let: {
+                  vars: {
+                    userRatings: {
+                      $filter: {
+                        input: '$resourceRatings',
+                        as: 'rating',
+                        cond: { $eq: ['$$rating.user', req.user._id] },
+                      },
+                    },
+                  },
+                  in: {
+                    $ifNull: [
+                      {
+                        $arrayElemAt: [
+                          {
+                            $map: {
+                              input: '$$userRatings',
+                              as: 'userRating',
+                              in: '$$userRating.rating',
+                            },
+                          },
+                          0,
+                        ],
+                      },
+                      0,
+                    ],
+                  },
+                },
+              }
+            : { $literal: 0 },
+        },
+      },
+      { $sort: sort },
+      { $skip: (page - 1) * pageSize },
+      { $limit: pageSize },
+      { $project: { resourceRatings: 0 } },
+    ]);
+    const resources = await Resource.populate(results, [
+      { path: 'course', select: 'title code' },
+      { path: 'uploadedBy', select: 'name' },
+    ]);
+    res.json({
+      resources,
+      pagination: { page, limit: pageSize, total, totalPages },
+    });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -230,9 +309,13 @@ exports.rateResource = async (req, res) => {
     const rating = await Rating.findOneAndUpdate(
       { resource: req.params.id, user: req.user._id },
       { rating: ratingValue },
-      { new: true, upsert: true, runValidators: true }
+      { returnDocument: 'after', upsert: true, runValidators: true }
     );
-    res.json({ rating });
+    const [summary] = await Rating.aggregate([
+      { $match: { resource: rating.resource } },
+      { $group: { _id: null, average: { $avg: '$rating' }, count: { $sum: 1 } } },
+    ]);
+    res.json({ rating, summary: summary || { average: 0, count: 0 } });
   } catch (error) {
     res.status(500).json({ message: error.message });
   }

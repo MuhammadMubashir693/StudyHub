@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => {
         input: {
           home: path.resolve(import.meta.dirname, 'index.html'),
           resources: path.resolve(import.meta.dirname, 'resources.html'),
+          admin: path.resolve(import.meta.dirname, 'admin.html'),
           contact: path.resolve(import.meta.dirname, 'contact.html'),
           about: path.resolve(import.meta.dirname, 'about.html'),
         },
@@ -43,6 +44,12 @@ export default defineConfig(({ mode }) => {
       host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '5173'),
       strictPort: true,
+      proxy: {
+        '/api': {
+          target: 'http://localhost:5000',
+          changeOrigin: true,
+        },
+      },
       watch: {
         ignored: [
           '**/.figma/**',

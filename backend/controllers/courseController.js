@@ -53,7 +53,10 @@ exports.updateCourse = async (req, res) => {
       return res.status(400).json({ message: 'Course title cannot be empty' });
     }
     if (updates.code !== undefined) updates.code = updates.code.trim().toUpperCase();
-    const course = await Course.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
+    const course = await Course.findByIdAndUpdate(req.params.id, updates, {
+      returnDocument: 'after',
+      runValidators: true,
+    });
     if (!course) return res.status(404).json({ message: 'Course not found' });
     await writeAdminLog(req.user._id, 'course.update', 'course', course._id, {
       fields: Object.keys(updates),

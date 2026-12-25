@@ -20,6 +20,7 @@ const categories = [
 ]
 
 const resourceCategories = categories.filter(({ value }) => value)
+const addCourseOption = "__add_course__"
 
 const iconPaths = {
   book: (
@@ -74,9 +75,9 @@ function Header({
       ? [
           ...navigation,
           {
-            id: "admin-approvals",
+            id: "admin",
             label: "Admin panel",
-            href: "resources.html#admin-approvals",
+            href: "admin.html",
           },
         ]
       : navigation
@@ -634,10 +635,132 @@ function HomePage() {
   )
 }
 
-function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
+function ResourceUploadForm({
+  user,
+  courses,
+  coursesLoading,
+  courseLoadError,
+  selectedCourseId,
+  onCourseChange,
+  onSubmit,
+  uploadError,
+  uploadNotice,
+  uploading,
+}) {
+  const addingCourse = selectedCourseId === addCourseOption
+
+  return (
+    <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
+      <p className="text-sm text-slate-500 sm:col-span-2">
+        Uploading as <strong>{user.email}</strong>
+      </p>
+      <label className="text-sm font-semibold">
+        Resource title
+        <input required name="title" className="field" />
+      </label>
+      <label className="text-sm font-semibold">
+        Course
+        <select
+          required
+          name="course"
+          value={selectedCourseId}
+          onChange={(event) => onCourseChange(event.target.value)}
+          className="field"
+          disabled={coursesLoading}
+        >
+          <option value="">
+            {coursesLoading ? "Loading courses..." : "Select a course"}
+          </option>
+          {courses.map((course) => (
+            <option key={course._id} value={course._id}>
+              {course.code} — {course.title}
+            </option>
+          ))}
+          <option value={addCourseOption}>+ Add a new course</option>
+        </select>
+      </label>
+      {courseLoadError && (
+        <p role="alert" className="text-sm text-red-600 sm:col-span-2">
+          Could not load courses: {courseLoadError}
+        </p>
+      )}
+      {addingCourse && (
+        <>
+          <p className="text-sm text-slate-600 dark:text-slate-300 sm:col-span-2">
+            Add the course details below. It will be saved to the catalog and selected for this resource.
+          </p>
+          <label className="text-sm font-semibold">
+            Course name
+            <input required name="newCourseTitle" className="field" />
+          </label>
+          <label className="text-sm font-semibold">
+            Course code
+            <input required name="newCourseCode" className="field" />
+          </label>
+          <label className="text-sm font-semibold">
+            Department
+            <input name="newCourseDepartment" className="field" />
+          </label>
+          <label className="text-sm font-semibold">
+            Instructor
+            <input name="newCourseInstructor" className="field" />
+          </label>
+          <label className="text-sm font-semibold sm:col-span-2">
+            Course description
+            <textarea name="newCourseDescription" rows="2" className="field resize-y" />
+          </label>
+        </>
+      )}
+      <label className="text-sm font-semibold">
+        Category
+        <select name="category" className="field" defaultValue="notes">
+          {resourceCategories.map(({ label, value }) => (
+            <option key={value} value={value}>{label}</option>
+          ))}
+        </select>
+      </label>
+      <label className="text-sm font-semibold">
+        File (PDF, Office document, or image; max 20 MB)
+        <input
+          required
+          name="file"
+          type="file"
+          accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.jpg,.jpeg,.png,.webp,.gif"
+          className="field"
+        />
+      </label>
+      <label className="text-sm font-semibold sm:col-span-2">
+        Resource description
+        <textarea name="description" rows="3" className="field resize-y" />
+      </label>
+      {uploadError && (
+        <p role="alert" className="text-sm text-red-600 sm:col-span-2">{uploadError}</p>
+      )}
+      {uploadNotice && (
+        <p role="status" className="text-sm text-emerald-700 sm:col-span-2">{uploadNotice}</p>
+      )}
+      <button
+        type="submit"
+        disabled={uploading || coursesLoading}
+        className="primary-button sm:col-span-2 disabled:opacity-60"
+      >
+        {uploading ? "Uploading..." : "Submit resource"}
+      </button>
+    </form>
+  )
+}
+
+function ResourcesPage({ user, token, adminPage = false, onLoginRequired, onAdminUserUpdated }) {
   const [filter, setFilter] = useState("")
   const [query, setQuery] = useState("")
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
+  const [sortBy, setSortBy] = useState("date")
+  const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 0 })
+  const [resourceRefresh, setResourceRefresh] = useState(0)
   const [resourceList, setResourceList] = useState([])
+  const [ratingPendingId, setRatingPendingId] = useState(null)
+  const [ratingError, setRatingError] = useState(null)
   const [myResources, setMyResources] = useState([])
   const [myResourcesLoading, setMyResourcesLoading] = useState(false)
   const [myResourcesError, setMyResourcesError] = useState("")
@@ -664,22 +787,42 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
   const [courseError, setCourseError] = useState("")
   const [courseNotice, setCourseNotice] = useState("")
   const [creatingCourse, setCreatingCourse] = useState(false)
+  const [editingCourseId, setEditingCourseId] = useState(null)
+  const [savingCourseId, setSavingCourseId] = useState(null)
+  const [deletingCourseId, setDeletingCourseId] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [uploadError, setUploadError] = useState("")
   const [uploadNotice, setUploadNotice] = useState("")
   const [uploading, setUploading] = useState(false)
+  const [selectedUploadCourse, setSelectedUploadCourse] = useState("")
+  const [uploadDialogOpen, setUploadDialogOpen] = useState(false)
+  const uploadDialogRef = useRef(null)
+
+  useEffect(() => {
+    const dialog = uploadDialogRef.current
+    if (!dialog) return
+    if (uploadDialogOpen && !dialog.open) dialog.showModal()
+    if (!uploadDialogOpen && dialog.open) dialog.close()
+  }, [uploadDialogOpen])
 
   useEffect(() => {
     let active = true
     const params = new URLSearchParams()
     if (query.trim()) params.set("search", query.trim())
     if (filter) params.set("category", filter)
+    params.set("page", String(page))
+    params.set("limit", String(pageSize))
+    params.set("sort", sortBy)
     setLoading(true)
     setError("")
-    apiRequest(`/resources?${params}`)
-      .then(({ resources: result }) => {
-        if (active) setResourceList(result)
+    apiRequest(`/resources?${params}`, { token })
+      .then(({ resources: result, pagination: resultPagination }) => {
+        if (active) {
+          setResourceList(result)
+          setPagination(resultPagination)
+          if (resultPagination.page !== page) setPage(resultPagination.page)
+        }
       })
       .catch((requestError) => {
         if (active) setError(requestError.message)
@@ -690,7 +833,7 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
     return () => {
       active = false
     }
-  }, [filter, query])
+  }, [filter, page, pageSize, query, resourceRefresh, sortBy, token])
 
   useEffect(() => {
     if (!token) {
@@ -769,12 +912,6 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
       active = false
     }
   }, [token, user?.role])
-
-  useEffect(() => {
-    if (user?.role === "admin" && window.location.hash === "#admin-approvals") {
-      document.getElementById("admin-approvals")?.scrollIntoView()
-    }
-  }, [user?.role])
 
   useEffect(() => {
     let active = true
@@ -893,6 +1030,55 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
     }
   }
 
+  async function updateCourse(event, courseId) {
+    event.preventDefault()
+    const form = event.currentTarget
+    setSavingCourseId(courseId)
+    setCourseError("")
+    setCourseNotice("")
+    try {
+      const { course } = await apiRequest(`/courses/${courseId}`, {
+        method: "PUT",
+        token,
+        body: JSON.stringify(Object.fromEntries(new FormData(form))),
+      })
+      setCourses((currentCourses) =>
+        currentCourses
+          .map((item) => item._id === courseId ? course : item)
+          .sort((a, b) => a.code.localeCompare(b.code)),
+      )
+      setEditingCourseId(null)
+      setCourseNotice(`${course.code} was updated.`)
+    } catch (requestError) {
+      setCourseError(requestError.message)
+    } finally {
+      setSavingCourseId(null)
+    }
+  }
+
+  async function deleteCourse(course) {
+    if (!window.confirm(`Permanently delete ${course.code} — ${course.title} and all its resources?`)) {
+      return
+    }
+    setDeletingCourseId(course._id)
+    setCourseError("")
+    setCourseNotice("")
+    try {
+      await apiRequest(`/courses/${course._id}`, { method: "DELETE", token })
+      setCourses((currentCourses) =>
+        currentCourses.filter((item) => item._id !== course._id),
+      )
+      setMyResources((currentResources) =>
+        currentResources.filter((resource) => resource.course?._id !== course._id),
+      )
+      setCourseNotice(`${course.code} was deleted.`)
+    } catch (requestError) {
+      setCourseError(requestError.message)
+    } finally {
+      setDeletingCourseId(null)
+    }
+  }
+
   async function submitResource(event) {
     event.preventDefault()
     if (!user) {
@@ -904,7 +1090,38 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
     setUploadNotice("")
     const form = event.currentTarget
     const formData = new FormData(form)
+    let newlyCreatedCourse
     try {
+      if (formData.get("course") === addCourseOption) {
+        const { course } = await apiRequest("/courses", {
+          method: "POST",
+          token,
+          body: JSON.stringify({
+            title: formData.get("newCourseTitle"),
+            code: formData.get("newCourseCode"),
+            department: formData.get("newCourseDepartment"),
+            instructor: formData.get("newCourseInstructor"),
+            description: formData.get("newCourseDescription"),
+          }),
+        })
+        newlyCreatedCourse = course
+        setCourses((currentCourses) =>
+          [...currentCourses, course].sort((a, b) => a.code.localeCompare(b.code)),
+        )
+        setCourseLoadError("")
+        setSelectedUploadCourse(course._id)
+        formData.set("course", course._id)
+        for (const field of [
+          "newCourseTitle",
+          "newCourseCode",
+          "newCourseDepartment",
+          "newCourseInstructor",
+          "newCourseDescription",
+        ]) {
+          formData.delete(field)
+        }
+      }
+
       const { resource } = await apiRequest("/resources", {
         method: "POST",
         token,
@@ -912,11 +1129,52 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
       })
       setMyResources((currentResources) => [resource, ...currentResources])
       form.reset()
+      setSelectedUploadCourse("")
       setUploadNotice("Your resource was submitted for review.")
     } catch (requestError) {
-      setUploadError(requestError.message)
+      setUploadError(
+        newlyCreatedCourse
+          ? `${newlyCreatedCourse.code} was added, but the resource could not be uploaded: ${requestError.message}`
+          : requestError.message,
+      )
     } finally {
       setUploading(false)
+    }
+  }
+
+  async function rateResource(resourceId, ratingValue) {
+    if (!user || !token) {
+      onLoginRequired()
+      return
+    }
+
+    setRatingPendingId(resourceId)
+    setRatingError(null)
+    try {
+      const { rating, summary } = await apiRequest(`/resources/${resourceId}/rate`, {
+        method: "POST",
+        token,
+        body: JSON.stringify({ rating: ratingValue }),
+      })
+      setResourceList((currentResources) =>
+        currentResources.map((resource) =>
+          resource._id === resourceId
+            ? {
+                ...resource,
+                myRating: rating.rating,
+                averageRating: summary.average,
+                ratingCount: summary.count,
+              }
+            : resource,
+        ),
+      )
+      if (sortBy === "rating") {
+        setResourceRefresh((currentRefresh) => currentRefresh + 1)
+      }
+    } catch (requestError) {
+      setRatingError({ resourceId, message: requestError.message })
+    } finally {
+      setRatingPendingId(null)
     }
   }
 
@@ -971,13 +1229,28 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
   return (
     <main>
       <section className="container-page py-16 sm:py-20">
-        <p className="eyebrow">Resource library</p>
-        <h1 className="page-title">Find what you need.</h1>
+        <p className="eyebrow">{adminPage ? "Admin panel" : "Resource library"}</p>
+        <h1 className="page-title">{adminPage ? "Manage Study Hub." : "Find what you need."}</h1>
         <p className="mt-4 max-w-2xl text-lg text-slate-600 dark:text-slate-300">
-          Curated academic material, organized for less searching and more
-          learning.
+          {adminPage
+            ? "Review submissions, manage courses, and handle your resource uploads."
+            : "Curated academic material, organized for less searching and more learning."}
         </p>
-        {user?.role === "admin" && (
+        {adminPage && user?.role !== "admin" ? (
+          <section className="mt-10 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            {!user && token ? (
+              <p role="status">Checking your admin access...</p>
+            ) : !user ? (
+              <>
+                <p className="text-slate-600 dark:text-slate-300">Sign in with an admin account to open the admin panel.</p>
+                <button type="button" onClick={onLoginRequired} className="primary-button mt-5">Log in</button>
+              </>
+            ) : (
+              <p role="alert" className="text-red-600">You do not have permission to access the admin panel.</p>
+            )}
+          </section>
+        ) : null}
+        {adminPage && user?.role === "admin" && (
           <section
             id="admin-approvals"
             className="mt-10 scroll-mt-24 rounded-3xl border border-blue-200 bg-blue-50/70 p-6 dark:border-blue-900 dark:bg-blue-950/40 sm:p-8"
@@ -1213,6 +1486,8 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
             </section>
           </section>
         )}
+        {!adminPage && (
+        <>
         <div className="mt-8 max-w-2xl">
           <label htmlFor="resource-search" className="sr-only">
             Search resources
@@ -1225,14 +1500,17 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
               id="resource-search"
               type="search"
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => {
+                setQuery(event.target.value)
+                setPage(1)
+              }}
               className="w-full bg-transparent py-4 outline-none placeholder:text-slate-400"
               placeholder="Search by title, course, or resource type..."
             />
           </div>
           <p aria-live="polite" className="mt-2 min-h-5 text-sm text-slate-500">
             {query.trim() && !loading && !error
-              ? `${resourceList.length} resource${resourceList.length === 1 ? "" : "s"
+              ? `${pagination.total} resource${pagination.total === 1 ? "" : "s"
               } found`
               : ""}
           </p>
@@ -1242,7 +1520,10 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
             <button
               key={category}
               type="button"
-              onClick={() => setFilter(category.value)}
+              onClick={() => {
+                setFilter(category.value)
+                setPage(1)
+              }}
               aria-pressed={filter === category.value}
               className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${filter === category.value
                   ? "bg-blue-600 text-white"
@@ -1252,6 +1533,48 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
               {category.label}
             </button>
           ))}
+        </div>
+        <div className="mt-6 flex flex-wrap items-end justify-between gap-4">
+          <p aria-live="polite" className="text-sm text-slate-500">
+            {pagination.total === 0
+              ? loading ? "Loading results..." : "No results"
+              : `Showing ${(pagination.page - 1) * pagination.limit + 1}–${Math.min(
+                  pagination.page * pagination.limit,
+                  pagination.total,
+                )} of ${pagination.total}`}
+          </p>
+          <div className="flex flex-wrap gap-4">
+            <label className="text-sm font-semibold">
+              Results per page
+              <select
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value))
+                  setPage(1)
+                }}
+                className="field min-w-36"
+              >
+                {[10, 20, 50].map((size) => (
+                  <option key={size} value={size}>{size}</option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm font-semibold">
+              Sort by
+              <select
+                value={sortBy}
+                onChange={(event) => {
+                  setSortBy(event.target.value)
+                  setPage(1)
+                }}
+                className="field min-w-40"
+              >
+                <option value="date">Newest first</option>
+                <option value="name">Name A–Z</option>
+                <option value="rating">Highest rated</option>
+              </select>
+            </label>
+          </div>
         </div>
         <div className="mt-8 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
           {resourceList.map((resource) => (
@@ -1291,6 +1614,42 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
                   Download resource
                 </a>
               )}
+              <div className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm font-semibold">
+                    {user ? "Your rating" : "Rate this resource"}
+                  </p>
+                  <div
+                    role="group"
+                    aria-label={`Rate ${resource.title}`}
+                    className="flex"
+                  >
+                    {[1, 2, 3, 4, 5].map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-label={`Rate ${resource.title} ${value} out of 5 stars`}
+                        aria-pressed={resource.myRating === value}
+                        disabled={ratingPendingId === resource._id}
+                        onClick={() => rateResource(resource._id, value)}
+                        className={`px-0.5 text-2xl leading-none transition disabled:opacity-60 ${
+                          resource.myRating >= value
+                            ? "text-amber-400"
+                            : "text-slate-300 hover:text-amber-300 dark:text-slate-600"
+                        }`}
+                      >
+                        ★
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  {Number(resource.averageRating || 0).toFixed(1)} average · {resource.ratingCount || 0} ratings
+                </p>
+                {ratingError?.resourceId === resource._id && (
+                  <p role="alert" className="mt-2 text-sm text-red-600">{ratingError.message}</p>
+                )}
+              </div>
             </article>
           ))}
           {loading && (
@@ -1305,7 +1664,34 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
             </p>
           )}
         </div>
-        <section className="mt-16 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:p-8">
+        {pagination.total > 0 && (
+          <nav aria-label="Resource pages" className="mt-8 flex items-center justify-between gap-4">
+            <button
+              type="button"
+              disabled={pagination.page <= 1 || loading}
+              onClick={() => setPage(pagination.page - 1)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700"
+            >
+              Previous
+            </button>
+            <p className="text-sm text-slate-500">
+              Page {pagination.page} of {pagination.totalPages}
+            </p>
+            <button
+              type="button"
+              disabled={pagination.page >= pagination.totalPages || loading}
+              onClick={() => setPage(pagination.page + 1)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700"
+            >
+              Next
+            </button>
+          </nav>
+        )}
+        </>
+        )}
+        {adminPage && user?.role === "admin" && (
+        <>
+        <section className="mt-10 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:p-8">
           <p className="eyebrow">Course catalog</p>
           <h2 className="mt-2 text-2xl font-bold">Add a course</h2>
           {!user ? (
@@ -1358,92 +1744,82 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
               </button>
             </form>
           )}
+          <div className="mt-8 border-t border-slate-200 pt-6 dark:border-slate-800">
+            <h3 className="text-xl font-bold">Manage courses</h3>
+            {coursesLoading ? (
+              <p className="mt-4 text-slate-500">Loading courses...</p>
+            ) : courseLoadError ? (
+              <p role="alert" className="mt-4 text-sm text-red-600">{courseLoadError}</p>
+            ) : courses.length === 0 ? (
+              <p className="mt-4 text-slate-500">No courses have been added yet.</p>
+            ) : (
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {courses.map((course) => (
+                  <article key={course._id} className="rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
+                    {editingCourseId === course._id ? (
+                      <form onSubmit={(event) => updateCourse(event, course._id)} className="grid gap-3">
+                        <label className="text-sm font-semibold">Course name
+                          <input required name="title" defaultValue={course.title} className="field" />
+                        </label>
+                        <label className="text-sm font-semibold">Course code
+                          <input required name="code" defaultValue={course.code} className="field" />
+                        </label>
+                        <label className="text-sm font-semibold">Department
+                          <input name="department" defaultValue={course.department} className="field" />
+                        </label>
+                        <label className="text-sm font-semibold">Instructor
+                          <input name="instructor" defaultValue={course.instructor} className="field" />
+                        </label>
+                        <label className="text-sm font-semibold">Description
+                          <textarea name="description" rows="3" defaultValue={course.description} className="field resize-y" />
+                        </label>
+                        <div className="flex flex-wrap gap-3">
+                          <button type="submit" disabled={savingCourseId !== null} className="primary-button disabled:opacity-60">
+                            {savingCourseId === course._id ? "Saving..." : "Save changes"}
+                          </button>
+                          <button type="button" onClick={() => setEditingCourseId(null)} disabled={savingCourseId !== null} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold dark:border-slate-700">
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <h4 className="font-bold">{course.code} — {course.title}</h4>
+                        {(course.department || course.instructor) && (
+                          <p className="mt-1 text-sm text-slate-500">
+                            {[course.department, course.instructor].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
+                        {course.description && <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{course.description}</p>}
+                        <div className="mt-4 flex flex-wrap gap-3">
+                          <button type="button" onClick={() => { setEditingCourseId(course._id); setCourseError(""); setCourseNotice("") }} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:border-blue-500 hover:text-blue-600 dark:border-slate-700">Edit course</button>
+                          <button type="button" disabled={deletingCourseId !== null} onClick={() => deleteCourse(course)} className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60 dark:border-red-900">
+                            {deletingCourseId === course._id ? "Deleting..." : "Delete course"}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
         <section className="mt-16 rounded-3xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900 sm:p-8">
           <p className="eyebrow">Share study material</p>
           <h2 className="mt-2 text-2xl font-bold">Upload a resource</h2>
-          {!user ? (
-            <div className="mt-4">
-              <p className="text-slate-600 dark:text-slate-300">
-                Create a free account or log in to share files. Anyone can browse and download approved resources.
-              </p>
-              <button
-                type="button"
-                onClick={onLoginRequired}
-                className="primary-button mt-5"
-              >
-                Log in to upload
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={submitResource} className="mt-5 grid gap-4 sm:grid-cols-2">
-              <p className="text-sm text-slate-500 sm:col-span-2">
-                Uploading as <strong>{user.email}</strong>
-              </p>
-              <label className="text-sm font-semibold">
-                Resource title
-                <input required name="title" className="field" />
-              </label>
-              <label className="text-sm font-semibold">
-                Course
-                <select required name="course" className="field" disabled={coursesLoading || courses.length === 0}>
-                  <option value="">
-                    {coursesLoading ? "Loading courses..." : "Select a course"}
-                  </option>
-                  {courses.map((course) => (
-                    <option key={course._id} value={course._id}>
-                      {course.code} — {course.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {courseLoadError && (
-                <p role="alert" className="text-sm text-red-600 sm:col-span-2">
-                  Could not load courses: {courseLoadError}
-                </p>
-              )}
-              {!coursesLoading && !courseLoadError && courses.length === 0 && (
-                <p className="text-sm text-amber-700 sm:col-span-2">
-                  No courses are available yet. Add a course above before uploading a resource.
-                </p>
-              )}
-              <label className="text-sm font-semibold">
-                Category
-                <select name="category" className="field" defaultValue="notes">
-                  {resourceCategories.map(({ label, value }) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-sm font-semibold">
-                File (PDF, Office document, or image; max 20 MB)
-                <input
-                  required
-                  name="file"
-                  type="file"
-                  accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.jpg,.jpeg,.png,.webp,.gif"
-                  className="field"
-                />
-              </label>
-              <label className="text-sm font-semibold sm:col-span-2">
-                Description
-                <textarea name="description" rows="3" className="field resize-y" />
-              </label>
-              {uploadError && (
-                <p role="alert" className="text-sm text-red-600 sm:col-span-2">{uploadError}</p>
-              )}
-              {uploadNotice && (
-                <p role="status" className="text-sm text-emerald-700 sm:col-span-2">{uploadNotice}</p>
-              )}
-              <button
-                type="submit"
-                disabled={uploading}
-                className="primary-button sm:col-span-2 disabled:opacity-60"
-              >
-                {uploading ? "Uploading..." : "Submit resource"}
-              </button>
-            </form>
-          )}
+          <ResourceUploadForm
+            user={user}
+            courses={courses}
+            coursesLoading={coursesLoading}
+            courseLoadError={courseLoadError}
+            selectedCourseId={selectedUploadCourse}
+            onCourseChange={setSelectedUploadCourse}
+            onSubmit={submitResource}
+            uploadError={uploadError}
+            uploadNotice={uploadNotice}
+            uploading={uploading}
+          />
         </section>
         {user && (
           <section className="mt-16">
@@ -1584,7 +1960,63 @@ function ResourcesPage({ user, token, onLoginRequired, onAdminUserUpdated }) {
             </div>
           </section>
         )}
+        </>
+        )}
       </section>
+      {!adminPage && user && (
+        <>
+          <button
+            type="button"
+            aria-label="Add a resource"
+            title="Add a resource"
+            onClick={() => {
+              setUploadError("")
+              setUploadNotice("")
+              setUploadDialogOpen(true)
+            }}
+            className="fixed right-6 bottom-6 z-40 grid size-14 place-items-center rounded-full bg-blue-600 text-white shadow-xl shadow-blue-600/30 transition hover:-translate-y-1 hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600 sm:right-8 sm:bottom-8"
+          >
+            <span aria-hidden="true" className="text-4xl leading-none">+</span>
+          </button>
+          <dialog
+            ref={uploadDialogRef}
+            onClose={() => setUploadDialogOpen(false)}
+            onClick={(event) => {
+              if (event.target === uploadDialogRef.current) setUploadDialogOpen(false)
+            }}
+            className="m-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-3xl bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60 dark:bg-slate-900 dark:text-white"
+          >
+            <section className="p-6 sm:p-8">
+              <div className="mb-6 flex items-start justify-between gap-4">
+                <div>
+                  <p className="eyebrow">Share study material</p>
+                  <h2 className="mt-2 text-2xl font-bold">Upload a resource</h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close upload form"
+                  onClick={() => setUploadDialogOpen(false)}
+                  className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-300"
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+              <ResourceUploadForm
+                user={user}
+                courses={courses}
+                coursesLoading={coursesLoading}
+                courseLoadError={courseLoadError}
+                selectedCourseId={selectedUploadCourse}
+                onCourseChange={setSelectedUploadCourse}
+                onSubmit={submitResource}
+                uploadError={uploadError}
+                uploadNotice={uploadNotice}
+                uploading={uploading}
+              />
+            </section>
+          </dialog>
+        </>
+      )}
     </main>
   )
 }
@@ -1838,7 +2270,17 @@ function App() {
             onAdminUserUpdated={handleProfileUpdated}
           />
         )
-      : page === "about"
+      : page === "admin"
+        ? (
+            <ResourcesPage
+              user={user}
+              token={token}
+              adminPage
+              onLoginRequired={() => setAuthMode("login")}
+              onAdminUserUpdated={handleProfileUpdated}
+            />
+          )
+        : page === "about"
         ? <AboutPage />
         : page === "contact"
           ? <ContactPage user={user} token={token} />

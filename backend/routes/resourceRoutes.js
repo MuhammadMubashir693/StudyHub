@@ -1,11 +1,11 @@
 const express = require('express');
 const resourceController = require('../controllers/resourceController');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, optionalAuth } = require('../middleware/authMiddleware');
 const upload = require('../middleware/uploadMiddleware');
 
 const router = express.Router();
 
-router.get('/', resourceController.getResources);
+router.get('/', optionalAuth, resourceController.getResources);
 router.get('/mine', protect, resourceController.getMyResources);
 router.get('/:id', resourceController.getResourceById);
 router.post('/', protect, upload.single('file'), resourceController.uploadResource);
