@@ -482,6 +482,22 @@ function HomePage() {
   const [recentResources, setRecentResources] = useState([])
   const [recentResourcesLoading, setRecentResourcesLoading] = useState(true)
   const [recentResourcesError, setRecentResourcesError] = useState("")
+  const [stats, setStats] = useState(null)
+  const [statsError, setStatsError] = useState("")
+
+  useEffect(() => {
+    let active = true
+    apiRequest("/stats")
+      .then(({ stats: result }) => {
+        if (active) setStats(result)
+      })
+      .catch((requestError) => {
+        if (active) setStatsError(requestError.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -528,25 +544,26 @@ function HomePage() {
                 Learn more
               </a>
             </div>
-            <div className="mt-10 flex gap-8 text-sm text-slate-500 dark:text-slate-400">
-              <div>
-                <strong className="block text-2xl text-slate-900 dark:text-white">
-                  2.5k+
-                </strong>
-                Resources
+            <div className="mt-10">
+              <div className="flex gap-8 text-sm text-slate-500 dark:text-slate-400">
+                {[
+                  ["resources", "Resources"],
+                  ["accounts", "Accounts"],
+                  ["courses", "Courses"],
+                ].map(([key, label]) => (
+                  <div key={key}>
+                    <strong className="block text-2xl text-slate-900 dark:text-white">
+                      {stats ? stats[key].toLocaleString() : statsError ? "—" : "…"}
+                    </strong>
+                    {label}
+                  </div>
+                ))}
               </div>
-              <div>
-                <strong className="block text-2xl text-slate-900 dark:text-white">
-                  800+
-                </strong>
-                Students
-              </div>
-              <div>
-                <strong className="block text-2xl text-slate-900 dark:text-white">
-                  40+
-                </strong>
-                Courses
-              </div>
+              {statsError && (
+                <p role="alert" className="mt-2 text-xs text-red-600">
+                  Could not load statistics: {statsError}
+                </p>
+              )}
             </div>
           </div>
           <div className="relative hidden lg:block">
